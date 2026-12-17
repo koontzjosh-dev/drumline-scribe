@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drumline Scribe</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="vendor/vexflow.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">Drumline Scribe</div>
+    <div class="transport">
+      <button id="play" class="primary" title="Play (Space)">▶ Play</button>
+      <label class="check"><input type="checkbox" id="loop"> Loop</label>
+      <label>Tempo <input type="number" id="tempo" min="30" max="300" step="1"></label>
+      <label>Time <select id="bpm">
+        <option value="2">2/4</option><option value="3">3/4</option><option value="4">4/4</option>
+        <option value="5">5/4</option><option value="6">6/4</option><option value="7">7/4</option>
+      </select></label>
+      <label>Measures <input type="number" id="measures" min="1" max="400" step="1"></label>
+    </div>
+    <div class="file">
+      <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+      <button id="redo" title="Redo (Ctrl+Shift+Z)">↷</button>
+      <button id="new">New</button>
+      <button id="open">Open…</button>
+      <button id="save">Save</button>
+      <button id="wav">Export audio</button>
+      <button id="print">Print / PDF</button>
+      <input type="file" id="open-file" accept=".json,.drumline" hidden>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar no-print">
+      <section class="panel">
+        <h2>Transcribe a recording</h2>
+        <p class="hint">Upload a .wav or .mp3 of your drumline playing (drumline only, no band). Record your drums in <b>Your drums</b> below first for much better results.</p>
+        <label class="file-drop" id="drop">
+          <input type="file" id="audio-file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
+          <span id="drop-text">Choose audio file, or drop it here</span>
+        </label>
+        <audio id="audio-preview" controls hidden></audio>
+        <div class="opts">
+          <label>Tempo <input type="number" id="t-bpm" min="40" max="240" placeholder="auto"> <span class="hint">BPM, if you know it</span></label>
+          <label>Rhythm grid <select id="t-grid">
+            <option value="auto">Auto (16ths + sextuplets)</option>
+            <option value="16">16th notes only</option>
+            <option value="6">Sextuplets / triplets only</option>
+          </select></label>
+          <label>Sensitivity <input type="range" id="t-sens" min="0.5" max="2" step="0.1" value="1"> <span id="t-sens-v">1.0</span></label>
+        </div>
+        <button id="transcribe" class="primary wide" disabled>Transcribe</button>
+        <div id="progress" class="progress" hidden><div></div><span></span></div>
+        <div id="t-result" hidden>
+          <p id="t-summary" class="hint"></p>
+          <div class="nudge">
+            <span>Beat lands</span>
+            <button id="n-early" title="Move the beat one sixteenth earlier">← 1/16</button>
+            <button id="n-late" title="Move the beat one sixteenth later">1/16 →</button>
+          </div>
+          <div class="nudge">
+            <span>Measure starts</span>
+            <button id="s-earlier" title="Add an empty beat at the start">← 1 beat</button>
+            <button id="s-later" title="Remove the first beat">1 beat →</button>
+          </div>
+          <p class="hint">Notes in <span class="unc-swatch"></span> orange are ones the transcriber was unsure about. Check them by ear. Clicking a note marks it checked.</p>
+          <button id="clear-unc">Mark all as checked</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Your drums</h2>
+        <p class="hint">Record or upload <b>one hit</b> of each drum, in the room you rehearse in. The transcriber listens for these sounds, and playback uses them. <span id="kit-status"></span></p>
+        <div class="lineup">
+          <label>Tenors <select id="l-tenors"><option value="4">Quads (4)</option><option value="5">Quints (4 + spock)</option></select></label>
+          <label>Basses <select id="l-basses"><option>3</option><option>4</option><option>5</option></select></label>
+          <label class="check"><input type="checkbox" id="l-cym"> Cymbals</label>
+        </div>
+        <div id="kit"></div>
+        <input type="file" id="kit-file" accept="audio/*" hidden>
+      </section>
+
+      <section class="panel legend">
+        <h2>Notation key</h2>
+        <p class="hint">Tenors, top to bottom: spock (above the staff), drums 1–4 in the spaces (drum 1 is the highest-pitched). Basses: bass 1 (top space, highest) to bass 5 (below the staff, lowest). Cymbals: <b>x</b>; <b>x</b> with a dot = choke. <b>&gt;</b> = accent.</p>
+        <p class="hint">Grid: click a cell for a hit, again for an accent (cymbals: again for a choke), again to clear. Drag to paint. Click a beat number to switch it between 16ths and sextuplets. Alt-click a beat number to play from there.</p>
+      </section>
+    </aside>
+
+    <main class="content">
+      <div class="sheet-head">
+        <input id="title" class="title" spellcheck="false" aria-label="Title">
+        <div id="tempo-mark" class="tempo-mark"></div>
+      </div>
+      <div id="sheet" class="sheet"></div>
+      <div class="editor-wrap no-print">
+        <div class="editor-bar">
+          <b>Grid editor</b>
+          <span class="mutes">Mute:
+            <label class="check"><input type="checkbox" data-mute="snare"> Snare</label>
+            <label class="check"><input type="checkbox" data-mute="tenors"> Tenors</label>
+            <label class="check"><input type="checkbox" data-mute="bass"> Bass</label>
+            <label class="check"><input type="checkbox" data-mute="cymbal"> Cymbals</label>
+          </span>
+        </div>
+        <div id="grid" class="grid-scroll"></div>
+      </div>
+    </main>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+</body>
+</html>

@@ -1,0 +1,203 @@
+// Sheet music rendering with VexFlow (global `Vex`, loaded from vendor/vexflow.js).
+import { PARTS, INSTRUMENTS, activeInstruments } from './instruments.js';
+import { measureCount } from './score.js';
+
+const VF = () => window.Vex.Flow;
+
+const LABELS = {
+  snare: ['Snare', 'S.D.'],
+  tenors: ['Tenors', 'Ten.'],
+  bass: ['Bass', 'B.D.'],
+  cymbal: ['Cymbals', 'Cym.'],
+};
+const STAFF_GAP = { 1: 80, 5: 108 }; // vertical space per staff by line count
+const UNCERTAIN = '#d9480f';
+
+// Split `len` slots into note values. sizes: { slots: duration } largest first.
+function pieces(len, sizes) {
+  const out = [];
+  const keys = Object.keys(sizes).map(Number).sort((a, b) => b - a);
+  while (len > 0) {
+    const k = keys.find((s) => s <= len);
+    out.push(sizes[k]);
+    len -= k;
+  }
+  return out;
+}
+
+function makeNote(VF, part, keys, duration, opts = {}) {
+  const isRest = duration.endsWith('r');
+  const note = new VF.StaveNote({
+    keys: isRest ? [duration === 'wr' && part.lines === 5 ? 'd/5' : 'b/4'] : keys,
+    duration,
+    stem_direction: 1,
+    auto_stem: false,
+    align_center: opts.alignCenter || false,
+  });
+  if (duration.replace('r', '').endsWith('d')) VF.Dot.buildAndAttach([note], { all: true });
+  if (!isRest) {
+    if (opts.accent) note.addModifier(new VF.Articulation('a>').setPosition(VF.Modifier.Position.ABOVE), 0);
+    if (opts.choke) note.addModifier(new VF.Articulation('a.').setPosition(VF.Modifier.Position.ABOVE), 0);
+    if (opts.uncertain) note.setStyle({ fillStyle: UNCERTAIN, strokeStyle: UNCERTAIN });
+  }
+  return note;
+}
+
+// Notes for one part in one beat. Returns { notes, tuplet: [notes, num, occupied] | null }.
+function beatNotes(VF, part, beat, instIds) {
+  const bySlot = new Map();
+  for (const n of beat.notes) {
+    if (!instIds.has(n.inst)) continue;
+    if (!bySlot.has(n.slot)) bySlot.set(n.slot, []);
+    bySlot.get(n.slot).push(n);
+  }
+  if (!bySlot.size) return { notes: [makeNote(VF, part, null, 'qr')], tuplet: null };
+
+  let slots = [...bySlot.keys()].sort((a, b) => a - b);
+  let size = beat.sub, sizes, tuplet = null;
+  if (beat.sub === 4) sizes = { 4: 'q', 3: '8d', 2: '8', 1: '16' };
+  else if (slots.every((s) => s % 2 === 0)) {
+    // only triplet positions: write as eighth-note triplets
+    size = 3;
+    sizes = { 2: 'q', 1: '8' };
+    tuplet = [3, 2];
+  } else {
+    sizes = { 3: '8d', 2: '8', 1: '16' };
+    tuplet = [6, 4];
+  }
+  const scale = beat.sub / size;
+  const pos = slots.map((s) => s / scale);
+  if (tuplet && pos.length === 1 && pos[0] === 0) tuplet = null; // a lone downbeat is just a quarter
+
+  const notes = [];
+  if (!tuplet && pos.length === 1 && pos[0] === 0) {
+    const ns = bySlot.get(slots[0]);
+    return { notes: [makeNote(VF, part, keysFor(ns), 'q', flags(ns))], tuplet: null };
+  }
+  if (pos[0] > 0) for (const d of pieces(pos[0], sizes)) notes.push(makeNote(VF, part, null, d + 'r'));
+  pos.forEach((p, i) => {
+    const end = i + 1 < pos.length ? pos[i + 1] : size;
+    const ds = pieces(end - p, sizes);
+    const ns = bySlot.get(slots[i]);
+    notes.push(makeNote(VF, part, keysFor(ns), ds[0], flags(ns)));
+    for (const d of ds.slice(1)) notes.push(makeNote(VF, part, null, d + 'r'));
+  });
+  return { notes, tuplet: tuplet ? [notes, ...tuplet] : null };
+}
+
+const INST_KEY = Object.fromEntries(INSTRUMENTS.map((i) => [i.id, i.key + (i.kind === 'cymbal' ? '/x2' : '')]));
+function keysFor(ns) {
+  return [...new Set(ns.map((n) => INST_KEY[n.inst]))];
+}
+function flags(ns) {
+  return { accent: ns.some((n) => n.accent), choke: ns.some((n) => n.choke), uncertain: ns.some((n) => n.uncertain) };
+}
+
+// Build everything VexFlow needs for one measure of one part (before formatting).
+function measureVoice(VF, score, part, m, instIds) {
+  const bpm = score.beatsPerMeasure;
+  const beats = score.beats.slice(m * bpm, m * bpm + bpm);
+  const silent = beats.every((b) => !b.notes.some((n) => instIds.has(n.inst)));
+  const voice = new VF.Voice({ num_beats: bpm, beat_value: 4 }).setMode(VF.Voice.Mode.SOFT);
+  const beams = [], tuplets = [];
+  if (silent) {
+    voice.addTickables([makeNote(VF, part, null, 'wr', { alignCenter: true })]);
+    return { voice, beams, tuplets, count: 1 };
+  }
+  const all = [];
+  for (const b of beats) {
+    const { notes, tuplet } = beatNotes(VF, part, b, instIds);
+    if (tuplet) tuplets.push(new VF.Tuplet(tuplet[0], { num_notes: tuplet[1], notes_occupied: tuplet[2], ratioed: false, bracketed: !tuplet[0].every((n) => !n.isRest() && n.getDuration() !== 'q') }));
+    const beamable = notes.filter((n) => !n.isRest() && ['8', '16'].includes(n.getDuration()));
+    if (beamable.length >= 1 && notes.filter((n) => !n.isRest()).length >= 2) {
+      beams.push(...VF.Beam.generateBeams(notes, { stem_direction: 1, beam_rests: false, maintain_stem_directions: true, groups: [new VF.Fraction(16, 4)] }));
+    }
+    all.push(...notes);
+  }
+  voice.addTickables(all);
+  return { voice, beams, tuplets, count: all.length };
+}
+
+/**
+ * Render the score into `el`. Returns layout info: [{ measure, x, y, w, h }] in px
+ * relative to `el`, for highlighting and click handling.
+ */
+export function renderScore(el, score) {
+  const V = VF();
+  el.innerHTML = '';
+  const width = Math.max(600, el.clientWidth || 900);
+  const insts = activeInstruments(score.lineup);
+  const parts = PARTS.filter((p) => insts.some((i) => i.part === p.id)).map((p) => ({
+    ...p,
+    ids: new Set(insts.filter((i) => i.part === p.id).map((i) => i.id)),
+  }));
+  const M = measureCount(score);
+  const LEFT = 112;
+  const TOP = 30;
+
+  // build voices for every measure so widths can be estimated
+  const built = [];
+  for (let m = 0; m < M; m++) built.push(parts.map((p) => measureVoice(V, score, p, m, p.ids)));
+  const minW = built.map((ms) => Math.max(150, 46 + Math.max(...ms.map((x) => x.count)) * 26));
+
+  // pack measures into systems
+  const systems = [];
+  let cur = [], used = 0;
+  for (let m = 0; m < M; m++) {
+    const extra = cur.length === 0 ? 70 : 0;
+    if (cur.length && used + minW[m] + extra > width - LEFT - 10) { systems.push(cur); cur = []; used = 0; }
+    cur.push(m);
+    used += minW[m] + (cur.length === 1 ? 70 : 0);
+  }
+  if (cur.length) systems.push(cur);
+
+  const systemHeight = parts.reduce((a, p) => a + STAFF_GAP[p.lines], 0) + 40;
+  const renderer = new V.Renderer(el, V.Renderer.Backends.SVG);
+  renderer.resize(width, TOP + systems.length * systemHeight + 10);
+  const ctx = renderer.getContext();
+  ctx.setFont('Arial', 10);
+  const layout = [];
+
+  systems.forEach((sys, si) => {
+    const top = TOP + si * systemHeight;
+    const natural = sys.reduce((a, m, i) => a + minW[m] + (i === 0 ? 70 : 0), 0);
+    const avail = width - LEFT - 10;
+    const stretch = si === systems.length - 1 && natural < avail * 0.7 ? 1 : avail / natural;
+    let x = LEFT;
+    sys.forEach((m, i) => {
+      const w = (minW[m] + (i === 0 ? 70 : 0)) * stretch;
+      let y = top;
+      const staves = parts.map((p) => {
+        const st = new V.Stave(x, y, w);
+        if (p.lines === 1) st.setConfigForLines([0, 1, 2, 3, 4].map((l) => ({ visible: l === 2 })));
+        if (i === 0) {
+          st.addClef('percussion');
+          if (si === 0) st.addTimeSignature(`${score.beatsPerMeasure}/4`);
+          st.setText(LABELS[p.id][si === 0 ? 0 : 1], V.Modifier.Position.LEFT, { shift_x: -4 });
+        }
+        if (p === parts[0] && i === 0) st.setMeasure(m + 1);
+        if (m === M - 1) st.setEndBarType(V.Barline.type.END);
+        y += STAFF_GAP[p.lines];
+        return st;
+      });
+      V.Stave.formatBegModifiers(staves);
+      staves.forEach((st) => st.setContext(ctx).draw());
+      if (i === 0) {
+        new V.StaveConnector(staves[0], staves[staves.length - 1]).setType('bracket').setContext(ctx).draw();
+        new V.StaveConnector(staves[0], staves[staves.length - 1]).setType('singleLeft').setContext(ctx).draw();
+      }
+      const vs = built[m];
+      const voices = vs.map((v) => v.voice);
+      voices.forEach((v, k) => v.setStave(staves[k]));
+      const fmtW = Math.max(40, w - (staves[0].getNoteStartX() - x) - 14);
+      const fmt = new V.Formatter();
+      voices.forEach((v) => fmt.joinVoices([v]));
+      fmt.format(voices, fmtW);
+      voices.forEach((v, k) => v.draw(ctx, staves[k]));
+      vs.forEach((v) => { v.beams.forEach((b) => b.setContext(ctx).draw()); v.tuplets.forEach((t) => t.setContext(ctx).draw()); });
+      layout.push({ measure: m, x, y: top, w, h: y - top - 10 });
+      x += w;
+    });
+  });
+  return layout;
+}

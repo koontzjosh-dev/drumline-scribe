@@ -1,0 +1,13 @@
+{
+  "name": "drumline-scribe",
+  "version": "1.0.0",
+  "description": "Write marching battery sheet music and transcribe it from drumline recordings",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test/transcribe.test.mjs"
+  },
+  "dependencies": {
+    "vexflow": "^4.2.5"
+  },
+  "type": "module"
+}
