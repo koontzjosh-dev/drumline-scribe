@@ -3,7 +3,10 @@
 import { activeInstruments } from './instruments.js';
 import { findNote, cycleCell, setSubdivision } from './score.js';
 
-const BEAT_W = 84;
+const phone = () => window.matchMedia('screen and (max-width: 760px)').matches;
+const beatWidth = () => (phone() ? 104 : 84);
+const LABEL = { snare: 'Snare', t0: 'Spock', cym: 'Cymbals' };
+const labelFor = (inst) => LABEL[inst.id] || (inst.part === 'tenors' ? 'Tenor ' : 'Bass ') + inst.id.slice(1);
 
 function stateOf(n) {
   if (!n) return 'off';
@@ -38,20 +41,21 @@ export class GridEditor {
     const insts = activeInstruments(s.lineup);
     const bpm = s.beatsPerMeasure;
     const el = this.el;
+    const BEAT_W = (this.beatW = beatWidth());
     el.innerHTML = '';
     const grid = document.createElement('div');
     grid.className = 'grid';
-    grid.style.width = 120 + s.beats.length * BEAT_W + 'px';
+    grid.style.width = 'max-content';
 
     // header: measure numbers + beat subdivision toggles
     const head = document.createElement('div');
     head.className = 'grid-row grid-head';
-    head.innerHTML = '<div class="grid-label">Measure / beat</div>';
+    head.innerHTML = `<div class="grid-label">${phone() ? 'Beat' : 'Measure / beat'}</div>`;
     s.beats.forEach((b, bi) => {
       const h = document.createElement('button');
       h.className = 'beat-head' + (bi % bpm === 0 ? ' measure-start' : '');
       h.style.width = BEAT_W + 'px';
-      h.title = 'Switch this beat between sixteenths and sextuplets/triplets';
+      h.title = 'Switch this beat between sixteenths and sextuplets/triplets (Alt-click: play from here)';
       h.innerHTML = (bi % bpm === 0 ? `<b>${bi / bpm + 1}</b> ` : '') + `<span>${(bi % bpm) + 1}</span><small>${b.sub === 4 ? '16ths' : '6-let'}</small>`;
       h.onclick = (e) => {
         if (e.altKey) return this.onSeek(bi);
@@ -70,7 +74,7 @@ export class GridEditor {
       lastPart = inst.part;
       const label = document.createElement('button');
       label.className = 'grid-label';
-      label.textContent = inst.name.replace('Tenor – ', 'Tenor ');
+      label.textContent = labelFor(inst);
       label.title = 'Play this sound';
       label.onclick = () => this.onPreview(inst.id);
       row.appendChild(label);
@@ -96,21 +100,37 @@ export class GridEditor {
     grid.appendChild(playhead);
     this.playheadEl = playhead;
 
-    grid.addEventListener('pointerdown', (e) => {
-      const c = e.target.closest('.cell');
-      if (!c) return;
-      e.preventDefault();
+    // Mouse/pen: press toggles, drag paints. Touch: a drag scrolls, a clean tap toggles.
+    const toggle = (c) => {
       const beat = s.beats[+c.dataset.beat];
       cycleCell(beat, +c.dataset.slot, c.dataset.inst);
       const n = findNote(beat, +c.dataset.slot, c.dataset.inst);
       if (n) delete n.uncertain;
-      this.paint = stateOf(n);
       this.updateCell(c);
       if (n) this.onPreview(c.dataset.inst, n.accent);
       this.onChange();
+      return n;
+    };
+    let tap = null;
+    grid.addEventListener('pointerdown', (e) => {
+      const c = e.target.closest('.cell');
+      if (!c) return;
+      if (e.pointerType === 'touch') { tap = { c, x: e.clientX, y: e.clientY }; return; }
+      e.preventDefault();
+      this.paint = stateOf(toggle(c));
+    });
+    grid.addEventListener('pointermove', (e) => {
+      if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
+    });
+    grid.addEventListener('pointercancel', () => (tap = null));
+    grid.addEventListener('pointerup', (e) => {
+      if (!tap || e.pointerType !== 'touch') return;
+      const c = tap.c;
+      tap = null;
+      toggle(c);
     });
     grid.addEventListener('pointerover', (e) => {
-      if (!this.paint) return;
+      if (!this.paint || e.pointerType === 'touch') return;
       const c = e.target.closest('.cell');
       if (!c) return;
       const beat = s.beats[+c.dataset.beat];
@@ -123,6 +143,11 @@ export class GridEditor {
     el.appendChild(grid);
   }
 
+  // Re-draw if the screen crossed the phone/desktop size (beat width changes).
+  refit() {
+    if (this.score && beatWidth() !== this.beatW) this.render();
+  }
+
   updateCell(c) {
     const n = findNote(this.score.beats[+c.dataset.beat], +c.dataset.slot, c.dataset.inst);
     c.className = 'cell ' + stateOf(n) + (n && n.uncertain ? ' uncertain' : '') + (+c.dataset.slot === 0 ? ' on-beat' : '');
@@ -132,14 +157,15 @@ export class GridEditor {
   setPlayhead(beat, frac) {
     if (!this.playheadEl) return;
     if (beat < 0) { this.playheadEl.style.display = 'none'; return; }
-    const x = 120 + (beat + frac) * BEAT_W;
+    const labelW = this.el.querySelector('.grid-label')?.offsetWidth || 120;
+    const x = labelW + (beat + frac) * this.beatW;
     this.playheadEl.style.display = 'block';
     this.playheadEl.style.left = x + 'px';
     const view = this.el;
-    if (x < view.scrollLeft + 120 || x > view.scrollLeft + view.clientWidth - 40) view.scrollLeft = x - 160;
+    if (x < view.scrollLeft + labelW || x > view.scrollLeft + view.clientWidth - 40) view.scrollLeft = x - labelW - 40;
   }
 
   scrollToBeat(beat) {
-    this.el.scrollTo({ left: beat * BEAT_W, behavior: 'smooth' });
+    this.el.scrollTo({ left: beat * this.beatW, behavior: 'smooth' });
   }
 }

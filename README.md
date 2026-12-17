@@ -23,6 +23,12 @@ Then open http://localhost:8080 in Chrome, Edge, Firefox or Safari. Microphone r
 
 The score and your recorded drum sounds are saved automatically in the browser.
 
+### On a phone
+
+The app works on phones. Four tabs at the bottom switch between **Sheet**, **Edit** (the grid), **Transcribe** and **Drums**. **New**, **Open**, **Save**, **Export audio**, **Print / PDF**, **Undo** and **Redo** are in the ☰ menu. In the grid, tap a cell to change it and swipe to scroll. Tap a measure in the sheet music to play from there.
+
+On iPhone, Web Audio is silent while the ring/silent switch is set to silent. Turn the ringer on to hear playback.
+
 ## Notation
 
 - **Snare:** single line.

@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
   <title>Drumline Scribe</title>
   <link rel="stylesheet" href="css/style.css">
   <script src="vendor/vexflow.js"></script>
@@ -21,7 +22,8 @@
       </select></label>
       <label>Measures <input type="number" id="measures" min="1" max="400" step="1"></label>
     </div>
-    <div class="file">
+    <button id="menu-btn" class="menu-btn" aria-expanded="false" aria-controls="file-menu" title="Menu">☰</button>
+    <div class="file" id="file-menu">
       <button id="undo" title="Undo (Ctrl+Z)">↶</button>
       <button id="redo" title="Redo (Ctrl+Shift+Z)">↷</button>
       <button id="new">New</button>
@@ -35,7 +37,7 @@
 
   <div class="layout">
     <aside class="sidebar no-print">
-      <section class="panel">
+      <section class="panel" data-view="transcribe">
         <h2>Transcribe a recording</h2>
         <p class="hint">Upload a .wav or .mp3 of your drumline playing (drumline only, no band). Record your drums in <b>Your drums</b> below first for much better results.</p>
         <label class="file-drop" id="drop">
@@ -71,7 +73,7 @@
         </div>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-view="drums">
         <h2>Your drums</h2>
         <p class="hint">Record or upload <b>one hit</b> of each drum, in the room you rehearse in. The transcriber listens for these sounds, and playback uses them. <span id="kit-status"></span></p>
         <div class="lineup">
@@ -83,7 +85,7 @@
         <input type="file" id="kit-file" accept="audio/*" hidden>
       </section>
 
-      <section class="panel legend">
+      <section class="panel legend" data-view="drums">
         <h2>Notation key</h2>
         <p class="hint">Tenors, top to bottom: spock (above the staff), drums 1–4 in the spaces (drum 1 is the highest-pitched). Basses: bass 1 (top space, highest) to bass 5 (below the staff, lowest). Cymbals: <b>x</b>; <b>x</b> with a dot = choke. <b>&gt;</b> = accent.</p>
         <p class="hint">Grid: click a cell for a hit, again for an accent (cymbals: again for a choke), again to clear. Drag to paint. Click a beat number to switch it between 16ths and sextuplets. Alt-click a beat number to play from there.</p>
@@ -110,6 +112,12 @@
       </div>
     </main>
   </div>
+  <nav class="tabs no-print" aria-label="Screens">
+    <button data-tab="sheet" aria-current="page"><span class="ti">♪</span>Sheet</button>
+    <button data-tab="edit"><span class="ti">▦</span>Edit</button>
+    <button data-tab="transcribe"><span class="ti">◉</span>Transcribe</button>
+    <button data-tab="drums"><span class="ti">◍</span>Drums</button>
+  </nav>
   <div id="toast" class="toast" hidden></div>
 </body>
 </html>

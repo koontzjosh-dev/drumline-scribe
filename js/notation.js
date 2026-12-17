@@ -107,11 +107,15 @@ function measureVoice(VF, score, part, m, instIds) {
   const all = [];
   for (const b of beats) {
     const { notes, tuplet } = beatNotes(VF, part, b, instIds);
-    if (tuplet) tuplets.push(new VF.Tuplet(tuplet[0], { num_notes: tuplet[1], notes_occupied: tuplet[2], ratioed: false, bracketed: !tuplet[0].every((n) => !n.isRest() && n.getDuration() !== 'q') }));
+    const tup = tuplet && new VF.Tuplet(tuplet[0], { num_notes: tuplet[1], notes_occupied: tuplet[2], ratioed: false, bracketed: !tuplet[0].every((n) => !n.isRest() && n.getDuration() !== 'q') });
+    if (tup) tuplets.push(tup);
     const beamable = notes.filter((n) => !n.isRest() && ['8', '16'].includes(n.getDuration()));
     if (beamable.length >= 1 && notes.filter((n) => !n.isRest()).length >= 2) {
       beams.push(...VF.Beam.generateBeams(notes, { stem_direction: 1, beam_rests: false, maintain_stem_directions: true, groups: [new VF.Fraction(16, 4)] }));
     }
+    // Beaming moves tuplet numbers to the stem side; on the 5-line staves that collides
+    // with the staff above, so put them under the notes instead.
+    if (tup) tup.setTupletLocation(part.lines === 5 ? VF.Tuplet.LOCATION_BOTTOM : VF.Tuplet.LOCATION_TOP);
     all.push(...notes);
   }
   voice.addTickables(all);
@@ -122,17 +126,17 @@ function measureVoice(VF, score, part, m, instIds) {
  * Render the score into `el`. Returns layout info: [{ measure, x, y, w, h }] in px
  * relative to `el`, for highlighting and click handling.
  */
-export function renderScore(el, score) {
+export function renderScore(el, score, { width: w0, compact = false } = {}) {
   const V = VF();
   el.innerHTML = '';
-  const width = Math.max(600, el.clientWidth || 900);
+  const width = w0 || Math.max(600, el.clientWidth || 900);
   const insts = activeInstruments(score.lineup);
   const parts = PARTS.filter((p) => insts.some((i) => i.part === p.id)).map((p) => ({
     ...p,
     ids: new Set(insts.filter((i) => i.part === p.id).map((i) => i.id)),
   }));
   const M = measureCount(score);
-  const LEFT = 112;
+  const LEFT = compact ? 78 : 112;
   const TOP = 30;
 
   // build voices for every measure so widths can be estimated
@@ -173,7 +177,7 @@ export function renderScore(el, score) {
         if (i === 0) {
           st.addClef('percussion');
           if (si === 0) st.addTimeSignature(`${score.beatsPerMeasure}/4`);
-          st.setText(LABELS[p.id][si === 0 ? 0 : 1], V.Modifier.Position.LEFT, { shift_x: -4 });
+          st.setText(LABELS[p.id][si === 0 && !compact ? 0 : 1], V.Modifier.Position.LEFT, { shift_x: -4 });
         }
         if (p === parts[0] && i === 0) st.setMeasure(m + 1);
         if (m === M - 1) st.setEndBarType(V.Barline.type.END);

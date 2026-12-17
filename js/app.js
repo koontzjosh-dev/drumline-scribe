@@ -48,18 +48,40 @@ function scheduleSheet() {
   clearTimeout(sheetTimer);
   sheetTimer = setTimeout(renderSheetNow, 120);
 }
+const isPhone = () => window.matchMedia('screen and (max-width: 760px)').matches;
+let sheetDirty = false;
+let sheetScale = 1;
+
 function renderSheetNow() {
   const el = $('sheet');
+  // Measure the space the sheet really has; if it is hidden (another tab), draw it later.
+  const cs = getComputedStyle(el);
+  const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  if (avail <= 0) { sheetDirty = true; return; }
+  sheetDirty = false;
+  // On narrow screens draw at a readable minimum width, then scale the drawing to fit.
+  const compact = avail < 700;
+  const drawWidth = Math.max(avail, compact ? 540 : 600);
   try {
-    layout = renderSheet(el, score);
+    layout = renderSheet(el, score, { width: drawWidth, compact });
   } catch (err) {
     console.error(err);
-    el.innerHTML = `<p class="hint">Could not draw the notation: ${err.message}</p>`;
+    el.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = 'Could not draw the notation: ' + err.message;
+    el.appendChild(p);
     layout = [];
     return;
   }
   const svg = el.querySelector('svg');
-  if (svg) svg.setAttribute('viewBox', `0 0 ${svg.getAttribute('width')} ${svg.getAttribute('height')}`);
+  sheetScale = avail / drawWidth;
+  if (svg) {
+    const w = +svg.getAttribute('width'), h = +svg.getAttribute('height');
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.style.width = w * sheetScale + 'px';
+    svg.style.height = h * sheetScale + 'px';
+  }
   const hl = document.createElement('div');
   hl.className = 'measure-hl';
   hl.hidden = true;
@@ -67,7 +89,7 @@ function renderSheetNow() {
   for (const m of layout) {
     const hit = document.createElement('div');
     hit.className = 'measure-hit';
-    Object.assign(hit.style, { left: m.x + 16 + 'px', top: m.y + 6 + 'px', width: m.w + 'px', height: m.h + 'px' });
+    placeBox(hit, m);
     hit.title = `Measure ${m.measure + 1}: click to play from here`;
     hit.onclick = () => {
       playFrom = m.measure * score.beatsPerMeasure;
@@ -77,14 +99,52 @@ function renderSheetNow() {
     el.appendChild(hit);
   }
 }
+function placeBox(div, m) {
+  const sheet = $('sheet');
+  const svg = sheet.querySelector('svg');
+  if (!svg) return;
+  // SVG elements have no offsetLeft/Top, so measure against the sheet's box instead.
+  const r = svg.getBoundingClientRect(), sr = sheet.getBoundingClientRect();
+  const ox = r.left - sr.left + sheet.scrollLeft, oy = r.top - sr.top + sheet.scrollTop;
+  const k = sheetScale;
+  Object.assign(div.style, { left: ox + m.x * k + 'px', top: oy + (m.y - 4) * k + 'px', width: m.w * k + 'px', height: (m.h + 8) * k + 'px' });
+}
 function highlightMeasure(m) {
   const hl = $('sheet').querySelector('.measure-hl');
   if (!hl) return;
   const box = layout.find((x) => x.measure === m);
-  if (!box) { hl.hidden = true; return; }
+  if (!box) { hl.hidden = true; hl.dataset.m = ''; return; }
   hl.hidden = false;
-  Object.assign(hl.style, { left: box.x + 16 + 'px', top: box.y + 6 + 'px', width: box.w + 'px', height: box.h + 'px' });
+  if (hl.dataset.m === String(m)) return;
+  hl.dataset.m = m;
+  placeBox(hl, box);
+  // keep the playing measure on screen
+  const sheet = $('sheet');
+  const top = hl.offsetTop, bottom = top + hl.offsetHeight;
+  if (top < sheet.scrollTop || bottom > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
 }
+
+// ---------- phone: tabs and menu ----------
+function showTab(tab) {
+  document.body.dataset.tab = tab;
+  document.querySelectorAll('.tabs button').forEach((b) => {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  if (tab === 'sheet') requestAnimationFrame(() => { if (sheetDirty) renderSheetNow(); });
+}
+document.querySelectorAll('.tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+showTab('sheet');
+
+function setMenu(open) {
+  $('file-menu').classList.toggle('open', open);
+  $('menu-btn').setAttribute('aria-expanded', String(open));
+}
+$('menu-btn').onclick = (e) => { e.stopPropagation(); setMenu(!$('file-menu').classList.contains('open')); };
+document.addEventListener('click', (e) => {
+  if (!$('file-menu').classList.contains('open')) return;
+  if (!e.target.closest('#file-menu') || e.target.closest('button')) setMenu(false);
+});
 
 function renderHeader() {
   $('title').value = score.title;
@@ -331,6 +391,7 @@ $('transcribe').onclick = async () => {
       (recorded < insts.length ? ` Only ${recorded} of ${insts.length} drums are recorded in Your drums, so drum identification is approximate.` : '');
     $('t-result').hidden = false;
     $('progress').hidden = true;
+    if (isPhone()) toast('Done. Open the Sheet tab to see it, or Edit to fix notes.', 5000);
   } catch (err) {
     console.error(err);
     $('progress').hidden = true;
@@ -373,7 +434,7 @@ function runWorker(msg) {
 }
 
 // ---------- start ----------
-window.addEventListener('resize', scheduleSheet);
+window.addEventListener('resize', () => { scheduleSheet(); editor.refit(); });
 document.addEventListener('pointerdown', () => ctx.state === 'suspended' && ctx.resume(), { once: true });
 renderAll();
 kit.load().then(renderKit);
