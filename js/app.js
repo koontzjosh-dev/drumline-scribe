@@ -183,7 +183,7 @@ function redo() { if (redoStack.length) { undoStack.push(lastSnapshot); restore(
 // ---------- editor ----------
 const editor = new GridEditor($('grid'), {
   onChange: () => changed(),
-  onPreview: (id, accent) => player.preview(id, accent),
+  onPreview: (id, accent, tech) => player.preview(id, accent, tech),
   onSeek: (beat) => { playFrom = beat; startPlayback(); },
 });
 

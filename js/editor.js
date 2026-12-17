@@ -1,7 +1,10 @@
 // Step-grid editor. Rows = drums, columns = slots. One beat is always the same width,
 // whether it is split into 4 (sixteenths) or 6 (sextuplets / triplets).
 import { activeInstruments } from './instruments.js';
-import { findNote, cycleCell, setSubdivision, canModify } from './score.js';
+import { findNote, cycleCell, setSubdivision, canModify, TECHS, canTech } from './score.js';
+
+const TECH_SHORT = Object.fromEntries(TECHS.map((t) => [t.id, t.short]));
+const OPEN_KEY = 'drumline-scribe-open-rows';
 
 const phone = () => window.matchMedia('screen and (max-width: 760px)').matches;
 const beatWidth = () => (phone() ? 104 : 84);
@@ -12,17 +15,24 @@ function stateOf(n) {
   if (!n) return 'off';
   return n.choke ? 'choke' : n.accent ? 'accent' : 'hit';
 }
-function cellClass(n, slot) {
+// The note as a row shows it: a strike sub-row shows only notes with its strike.
+const rowNote = (n, tech) => (tech ? (n && n.tech === tech ? n : null) : n);
+function cellClass(n, slot, tech) {
+  n = rowNote(n, tech);
   return 'cell ' + stateOf(n) + (n && n.mod ? ' ' + n.mod : '') + (n && n.uncertain ? ' uncertain' : '') + (slot === 0 ? ' on-beat' : '');
 }
-function applyState(beat, slot, inst, state, mod) {
+function applyState(beat, slot, inst, state, mod, tech) {
   const n = findNote(beat, slot, inst);
-  if (state === 'off') { if (n) beat.notes.splice(beat.notes.indexOf(n), 1); return; }
+  if (state === 'off') {
+    if (n && (!tech || n.tech === tech)) beat.notes.splice(beat.notes.indexOf(n), 1);
+    return;
+  }
   const target = n || (beat.notes.push({ slot, inst, accent: false, choke: false }), findNote(beat, slot, inst));
   target.accent = state === 'accent';
   target.choke = state === 'choke';
   if (mod && canModify(inst)) target.mod = mod;
   else delete target.mod;
+  if (tech && canTech(inst)) target.tech = tech;
   delete target.uncertain;
 }
 
@@ -34,6 +44,7 @@ export class GridEditor {
     this.onSeek = onSeek;
     this.paint = null;
     this.stroke = undefined; // undefined | 'diddle' | 'buzz'
+    try { this.open = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')); } catch { this.open = new Set(); }
     window.addEventListener('pointerup', () => (this.paint = null));
   }
 
@@ -74,15 +85,40 @@ export class GridEditor {
     grid.appendChild(head);
 
     let lastPart = null;
-    for (const inst of insts) {
+    const addRow = (inst, tech) => {
       const row = document.createElement('div');
-      row.className = 'grid-row part-' + inst.part + (inst.part !== lastPart ? ' part-start' : '');
+      row.className = 'grid-row part-' + inst.part + (tech ? ' sub-row' : '') + (!tech && inst.part !== lastPart ? ' part-start' : '');
       lastPart = inst.part;
-      const label = document.createElement('button');
+      const label = document.createElement('div');
       label.className = 'grid-label';
-      label.textContent = labelFor(inst);
-      label.title = 'Play this sound';
-      label.onclick = () => this.onPreview(inst.id);
+      if (tech) {
+        label.textContent = TECHS.find((t) => t.id === tech).label;
+        label.title = 'Click a cell here for a ' + label.textContent.toLowerCase() + ' stroke';
+      } else {
+        const name = document.createElement('button');
+        name.className = 'name';
+        name.textContent = labelFor(inst);
+        name.title = 'Play this sound';
+        name.onclick = () => this.onPreview(inst.id);
+        if (canTech(inst.id)) {
+          const open = this.open.has(inst.id);
+          const tw = document.createElement('button');
+          tw.className = 'twisty';
+          tw.textContent = open ? '▾' : '▸';
+          tw.title = (open ? 'Hide' : 'Show') + ' center / midway / top / rim shot / gock rows';
+          tw.setAttribute('aria-expanded', open);
+          tw.onclick = () => {
+            if (open) this.open.delete(inst.id);
+            else this.open.add(inst.id);
+            localStorage.setItem(OPEN_KEY, JSON.stringify([...this.open]));
+            const left = this.el.scrollLeft;
+            this.render();
+            this.el.scrollLeft = left;
+          };
+          label.appendChild(tw);
+        } else label.classList.add('no-twisty');
+        label.appendChild(name);
+      }
       row.appendChild(label);
       s.beats.forEach((b, bi) => {
         const beatEl = document.createElement('div');
@@ -91,15 +127,21 @@ export class GridEditor {
         for (let slot = 0; slot < b.sub; slot++) {
           const c = document.createElement('div');
           const n = findNote(b, slot, inst.id);
-          c.className = cellClass(n, slot);
+          c.className = cellClass(n, slot, tech);
           c.dataset.beat = bi;
           c.dataset.slot = slot;
           c.dataset.inst = inst.id;
+          if (tech) c.dataset.tech = tech;
+          else if (n && n.tech) c.dataset.t = TECH_SHORT[n.tech];
           beatEl.appendChild(c);
         }
         row.appendChild(beatEl);
       });
       grid.appendChild(row);
+    };
+    for (const inst of insts) {
+      addRow(inst);
+      if (this.open.has(inst.id) && canTech(inst.id)) for (const t of TECHS) addRow(inst, t.id);
     }
     const playhead = document.createElement('div');
     playhead.className = 'playhead';
@@ -109,13 +151,14 @@ export class GridEditor {
     // Mouse/pen: press toggles, drag paints. Touch: a drag scrolls, a clean tap toggles.
     const toggle = (c) => {
       const beat = s.beats[+c.dataset.beat];
-      cycleCell(beat, +c.dataset.slot, c.dataset.inst, this.stroke);
+      const tech = c.dataset.tech;
+      cycleCell(beat, +c.dataset.slot, c.dataset.inst, this.stroke, tech);
       const n = findNote(beat, +c.dataset.slot, c.dataset.inst);
       if (n) delete n.uncertain;
       this.updateCell(c);
-      if (n) this.onPreview(c.dataset.inst, n.accent);
+      if (n) this.onPreview(c.dataset.inst, n.accent, n.tech);
       this.onChange();
-      return n;
+      return rowNote(n, tech);
     };
     let tap = null;
     grid.addEventListener('pointerdown', (e) => {
@@ -141,9 +184,10 @@ export class GridEditor {
       if (!c) return;
       const beat = s.beats[+c.dataset.beat];
       const state = this.paint === 'choke' && c.dataset.inst !== 'cym' ? 'accent' : this.paint;
-      const cur = findNote(beat, +c.dataset.slot, c.dataset.inst);
+      const tech = c.dataset.tech;
+      const cur = rowNote(findNote(beat, +c.dataset.slot, c.dataset.inst), tech);
       if (stateOf(cur) === state && (state === 'off' || (cur.mod || undefined) === (canModify(c.dataset.inst) ? this.stroke : undefined))) return;
-      applyState(beat, +c.dataset.slot, c.dataset.inst, state, this.stroke);
+      applyState(beat, +c.dataset.slot, c.dataset.inst, state, this.stroke, tech);
       this.updateCell(c);
       this.onChange();
     });
@@ -155,9 +199,17 @@ export class GridEditor {
     if (this.score && beatWidth() !== this.beatW) this.render();
   }
 
+  // Refresh a cell and its siblings for the same note (main row and strike sub-rows).
   updateCell(c) {
-    const n = findNote(this.score.beats[+c.dataset.beat], +c.dataset.slot, c.dataset.inst);
-    c.className = cellClass(n, +c.dataset.slot);
+    const { beat, slot, inst } = c.dataset;
+    const n = findNote(this.score.beats[+beat], +slot, inst);
+    for (const x of this.el.querySelectorAll(`.cell[data-beat="${beat}"][data-slot="${slot}"][data-inst="${inst}"]`)) {
+      x.className = cellClass(n, +slot, x.dataset.tech);
+      if (!x.dataset.tech) {
+        if (n && n.tech) x.dataset.t = TECH_SHORT[n.tech];
+        else delete x.dataset.t;
+      }
+    }
   }
 
   // beat index (float) -> playhead position

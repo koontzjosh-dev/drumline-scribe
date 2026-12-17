@@ -19,6 +19,8 @@ Then open http://localhost:8080 in Chrome, Edge, Firefox or Safari. Microphone r
    - Notes the transcriber was unsure about are shown in orange. Check them by ear.
    - If every beat is one sixteenth off, use **Beat lands ← / →**. If the first measure starts in the wrong place, use **Measure starts ← / →**.
 3. **Edit** in the grid. Click a cell for a hit, click again for an accent (cymbals: again for a choke), and once more to clear it. Drag to paint several cells. Click a beat number to switch that beat between 16ths and sextuplets/triplets. To write a diddle or a buzz, pick **Diddle** or **Buzz** under *Stroke* above the grid, then click cells; clicking a note that is already there changes it to the chosen stroke. Pick **Normal** to go back to plain hits.
+
+   Each drum (not cymbals) has a ▸ next to its name. Click it to open five rows under that drum: **Center**, **Midway**, **Top** (edge of the head), **Rim shot** and **Gock**. A click in one of those rows writes a stroke of that kind; clicking a note that is already there switches it to that row's kind. The drum's main row shows every note, with a small letter for its kind. Open rows are remembered.
 4. **Play, print, save.** Press Space to play or stop. Click a measure in the sheet music to play from there. **Print / PDF** prints only the sheet music. **Save** writes a `.drumline.json` file you can open later. **Export audio** writes a WAV.
 
 The score and your recorded drum sounds are saved automatically in the browser.
@@ -40,6 +42,12 @@ On iPhone, Web Audio is silent while the ring/silent switch is set to silent. Tu
 
 Diddles and buzzes work on snare and tenors, not on basses or cymbals. Playback and audio export play diddles as two strokes and buzzes as a run of soft bounces.
 
+- **Rim shot:** a notehead with a slash through it.
+- **Gock:** a circled `x` notehead.
+- **Zones:** `C`, `M` or `T` above a note means play center, midway or top (edge) from that note on. A letter appears only where the zone changes. Notes with no zone set are center strokes, so a plain note after a midway passage gets a `C`. Rim shots and gocks don't change the zone.
+
+These markings follow common marching practice, but publishers and arrangers don't all agree; tell your line what they mean the first time. Playback makes each kind of stroke from that drum's sound: midway and top are brighter and thinner, a rim shot adds a crack and a gock is mostly the click of the stick on the rim. They work with recorded drums too.
+
 ## How transcription works
 
 All code is in `js/analysis.js`; it runs in a Web Worker.
@@ -56,6 +64,7 @@ All code is in `js/analysis.js`; it runs in a Web Worker.
 - The app expects the drumline alone. Recordings with brass or pit will produce many wrong notes.
 - Diddle and buzz detection is much less reliable than plain notes. In the synthetic tests it finds roughly a quarter to half of them, and marks a few that are not there. A diddle whose second stroke is hidden under a bass or tenor hit is usually written as a single note. Check them by ear and fix them with the Stroke selector.
 - A buzz cannot be tied across a beat; a long roll is written as one buzz per beat.
+- Transcription does not detect rim shots, gocks or playing zones. Every transcribed note is a plain stroke; set these by hand.
 - Flams, drags and other grace notes are not supported; they are written at the nearest grid position.
 - When many drums hit at the same time, the quietest one is the most likely to be missed.
 - Only quarter-note meters are supported (2/4 to 7/4), not 6/8 or 12/8. Tempo changes within a piece are followed, but the score shows a single tempo.

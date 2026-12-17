@@ -2,7 +2,7 @@
 // replace any of them with a hit recorded or uploaded from their own drums. The same
 // sound is used for playback and as the reference the transcriber listens for.
 import { INSTRUMENTS } from './instruments.js';
-import { synthesize } from './synth.js';
+import { synthesize, strikeVariant } from './synth.js';
 import { extractHit, resample } from './analysis.js';
 
 const DB = 'drumline-scribe';
@@ -37,7 +37,20 @@ export class Kit {
   setSamples(id, samples, custom, label) {
     const buffer = this.ctx.createBuffer(1, samples.length, this.sr);
     buffer.copyToChannel(samples, 0);
-    this.sounds[id] = { custom, label, samples, buffer };
+    this.sounds[id] = { custom, label, samples, buffer, variants: {} };
+  }
+
+  // Sound for a drum struck another way (rim shot, gock, midway, top), made on first use.
+  sound(id, tech) {
+    const s = this.sounds[id];
+    if (!s || !tech || tech === 'center') return s;
+    if (!s.variants[tech]) {
+      const samples = strikeVariant(s.samples, this.sr, tech);
+      const buffer = this.ctx.createBuffer(1, samples.length, this.sr);
+      buffer.copyToChannel(samples, 0);
+      s.variants[tech] = { samples, buffer };
+    }
+    return s.variants[tech];
   }
 
   async load() {

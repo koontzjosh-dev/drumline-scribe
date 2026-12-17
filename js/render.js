@@ -1,5 +1,6 @@
 // Offline rendering of a score to audio (used for WAV export and for tests).
 import { INST_BY_ID } from './instruments.js';
+import { strikeVariant } from './synth.js';
 
 export const NORMAL_GAIN = 0.55;
 export const ACCENT_GAIN = 1.0;
@@ -29,14 +30,15 @@ export function beatStrokes(beat, spb) {
   for (const n of beat.notes) {
     const t = n.slot * slot;
     const g = n.accent ? ACCENT_GAIN : NORMAL_GAIN;
-    out.push({ offset: t, inst: n.inst, gain: g, choke: n.choke });
+    const tech = n.tech;
+    out.push({ offset: t, inst: n.inst, gain: g, choke: n.choke, tech });
     if (n.mod === 'diddle') {
-      out.push({ offset: t + slot / 2, inst: n.inst, gain: g * 0.85, choke: n.choke });
+      out.push({ offset: t + slot / 2, inst: n.inst, gain: g * 0.85, choke: n.choke, tech });
     } else if (n.mod === 'buzz') {
       const end = t + noteSpan(beat, n) * slot - 0.012;
       let k = 0;
       for (let u = t + 0.026; u < end; u += 0.024 + 0.006 * jitter(k, n.slot)) {
-        out.push({ offset: u, inst: n.inst, gain: g * (0.42 + 0.08 * jitter(k + 50, n.slot)), choke: false });
+        out.push({ offset: u, inst: n.inst, gain: g * (0.42 + 0.08 * jitter(k + 50, n.slot)), choke: false, tech });
         k++;
       }
     }
@@ -48,7 +50,7 @@ export function noteEvents(score) {
   const spb = 60 / score.tempo;
   const events = [];
   score.beats.forEach((beat, bi) => {
-    for (const s of beatStrokes(beat, spb)) events.push({ time: bi * spb + s.offset, inst: s.inst, gain: s.gain, choke: s.choke, beat: bi });
+    for (const s of beatStrokes(beat, spb)) events.push({ time: bi * spb + s.offset, inst: s.inst, gain: s.gain, choke: s.choke, tech: s.tech, beat: bi });
   });
   return events.sort((a, b) => a.time - b.time);
 }
@@ -58,9 +60,15 @@ export function renderScore(score, sr, samples, { gainJitter = 0, timeJitter = 0
   const events = noteEvents(score);
   const total = (score.beats.length * 60) / score.tempo + 2.5;
   const out = new Float32Array(Math.ceil(total * sr));
+  const variants = new Map();
   for (const e of events) {
-    const s = samples[e.inst];
+    let s = samples[e.inst];
     if (!s) continue;
+    if (e.tech && e.tech !== 'center') {
+      const k = e.inst + ':' + e.tech;
+      if (!variants.has(k)) variants.set(k, strikeVariant(s, sr, e.tech));
+      s = variants.get(k);
+    }
     const g = e.gain * (1 + gainJitter * rand());
     const start = Math.max(0, Math.round((e.time + timeJitter * rand()) * sr));
     const len = e.choke ? Math.min(s.length, Math.round(0.12 * sr)) : s.length;

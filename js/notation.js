@@ -1,6 +1,6 @@
 // Sheet music rendering with VexFlow (global `Vex`, loaded from vendor/vexflow.js).
 import { PARTS, INSTRUMENTS, activeInstruments } from './instruments.js';
-import { measureCount } from './score.js';
+import { measureCount, ZONES, TECHS } from './score.js';
 
 const VF = () => window.Vex.Flow;
 
@@ -41,12 +41,14 @@ function makeNote(VF, part, keys, duration, opts = {}) {
     if (opts.uncertain) note.setStyle({ fillStyle: UNCERTAIN, strokeStyle: UNCERTAIN });
     if (opts.diddle) note.addModifier(new VF.Tremolo(1), 0); // one slash: two strokes in this note's value
     if (opts.buzz) note.buzz = true; // the "z" is drawn after formatting, see drawBuzzes
+    if (opts.zone) { note.zone = opts.zone; note.hasAccent = !!(opts.accent || opts.choke); } // drawn after beaming, see drawZones
   }
   return note;
 }
 
 // Notes for one part in one beat. Returns { notes, tuplet: [notes, num, occupied] | null }.
 function beatNotes(VF, part, beat, instIds) {
+  const flags = (ns) => noteFlags(ns, part);
   const bySlot = new Map();
   for (const n of beat.notes) {
     if (!instIds.has(n.inst)) continue;
@@ -89,11 +91,25 @@ function beatNotes(VF, part, beat, instIds) {
 }
 
 const INST_KEY = Object.fromEntries(INSTRUMENTS.map((i) => [i.id, i.key + (i.kind === 'cymbal' ? '/x2' : '')]));
+// Rim shot: slashed notehead. Gock shot: circled x.
+const SHOT_HEAD = { rim: '/sf', gock: '/cx' };
 function keysFor(ns) {
-  return [...new Set(ns.map((n) => INST_KEY[n.inst]))];
+  return [...new Set(ns.map((n) => INST_KEY[n.inst] + (SHOT_HEAD[n.tech] || '')))];
 }
-function flags(ns) {
+const ZONE_LETTER = Object.fromEntries(TECHS.map((t) => [t.id, t.short]));
+// Playing zone (center / midway / top) is written as a letter above the note when it
+// changes. A note with no zone is a center stroke; rim and gock shots leave it unchanged.
+// part.zone carries the current zone from note to note, so notes must be built in order.
+function zoneMark(ns, part) {
+  const zones = [...new Set(ns.map((n) => (!n.tech ? 'center' : ZONES.has(n.tech) ? n.tech : null)).filter(Boolean))];
+  if (!zones.length) return null;
+  if (zones.length === 1 && zones[0] === part.zone) return null;
+  part.zone = zones.length === 1 ? zones[0] : null;
+  return zones.map((z) => ZONE_LETTER[z]).join('/');
+}
+function noteFlags(ns, part) {
   return {
+    zone: zoneMark(ns, part),
     accent: ns.some((n) => n.accent), choke: ns.some((n) => n.choke), uncertain: ns.some((n) => n.uncertain),
     diddle: ns.some((n) => n.mod === 'diddle'), buzz: ns.some((n) => n.mod === 'buzz'),
   };
@@ -142,6 +158,19 @@ function drawBuzzes(ctx, voice) {
   }
 }
 
+// Zone letters (C / M / T) above the stem tip or beam, and above any accent.
+function drawZones(ctx, voice, stave) {
+  for (const n of voice.getTickables()) {
+    if (!n.zone) continue;
+    const top = Math.min(n.getStemExtents().topY, stave.getYForLine(0));
+    const y = top - (n.hasAccent ? 20 : 6);
+    ctx.save();
+    ctx.setFont('Arial', 10, 'bold');
+    ctx.fillText(n.zone, n.getAbsoluteX() + 1, y);
+    ctx.restore();
+  }
+}
+
 /**
  * Render the score into `el`. Returns layout info: [{ measure, x, y, w, h }] in px
  * relative to `el`, for highlighting and click handling.
@@ -154,6 +183,7 @@ export function renderScore(el, score, { width: w0, compact = false } = {}) {
   const parts = PARTS.filter((p) => insts.some((i) => i.part === p.id)).map((p) => ({
     ...p,
     ids: new Set(insts.filter((i) => i.part === p.id).map((i) => i.id)),
+    zone: 'center',
   }));
   const M = measureCount(score);
   const LEFT = compact ? 78 : 112;
@@ -220,6 +250,7 @@ export function renderScore(el, score, { width: w0, compact = false } = {}) {
       voices.forEach((v, k) => v.draw(ctx, staves[k]));
       voices.forEach((v) => drawBuzzes(ctx, v));
       vs.forEach((v) => { v.beams.forEach((b) => b.setContext(ctx).draw()); v.tuplets.forEach((t) => t.setContext(ctx).draw()); });
+      voices.forEach((v, k) => drawZones(ctx, v, staves[k]));
       layout.push({ measure: m, x, y: top, w, h: y - top - 10 });
       x += w;
     });

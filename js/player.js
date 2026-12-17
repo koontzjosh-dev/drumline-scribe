@@ -63,7 +63,7 @@ export class Player {
   }
 
   hit(note, when) {
-    const sound = this.kit.sounds[note.inst];
+    const sound = this.kit.sound(note.inst, note.tech);
     if (!sound) return;
     const src = this.ctx.createBufferSource();
     src.buffer = sound.buffer;
@@ -78,9 +78,9 @@ export class Player {
     if (note.choke) src.stop(when + 0.15);
   }
 
-  preview(instId, accent = false) {
+  preview(instId, accent = false, tech) {
     if (this.ctx.state === 'suspended') this.ctx.resume();
-    this.hit({ inst: instId, accent }, this.ctx.currentTime + 0.01);
+    this.hit({ inst: instId, accent, tech }, this.ctx.currentTime + 0.01);
   }
 
   stop() {

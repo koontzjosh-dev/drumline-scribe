@@ -110,3 +110,43 @@ export function synthesize(inst, sr, opts = {}) {
   }
   throw new Error('unknown instrument kind ' + inst.kind);
 }
+
+// Sound of a drum struck in another way, made from its normal hit (built-in or recorded):
+// midway and top (edge) are brighter and thinner than center; a rim shot adds a loud crack;
+// a gock is mostly the click of the stick on the rim.
+export function strikeVariant(x, sr, tech) {
+  if (!tech || tech === 'center') return x;
+  let peak = 0;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  if (!peak) return x;
+  const rand = rng(tech.length * 977 + x.length);
+  const n = tech === 'gock' ? Math.min(x.length, Math.round(0.4 * sr)) : x.length;
+  const y = new Float32Array(n);
+  const mix = (src, g) => { for (let i = 0; i < n && i < src.length; i++) y[i] += g * src[i]; };
+  const bright = (fc) => highpass(Float32Array.from(x.subarray(0, n)), sr, fc);
+  const click = (decay, hp, lp) => {
+    const c = new Float32Array(n);
+    for (let i = 0; i < n; i++) c[i] = rand() * Math.exp(-i / (decay * sr));
+    return lowpass(highpass(c, sr, hp), sr, lp);
+  };
+  const ring = (f, decay) => Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * f * i) / sr) * Math.exp(-i / (decay * sr)));
+  let level = 0.9;
+  if (tech === 'mid') {
+    mix(x, 0.75); mix(bright(1200), 0.5);
+  } else if (tech === 'top') {
+    mix(x, 0.4); mix(bright(2500), 0.9);
+    for (let i = 0; i < n; i++) y[i] *= Math.exp(-i / (0.18 * sr));
+    level = 0.8;
+  } else if (tech === 'rim') {
+    mix(x, 1);
+    const c = normalize(click(0.006, 1500, 7000), peak * 1.2);
+    mix(c, 1); mix(ring(1900, 0.035), peak * 0.4);
+    level = 1.15;
+  } else if (tech === 'gock') {
+    mix(x, 0.2);
+    mix(normalize(click(0.004, 2500, 9000), peak * 0.8), 1);
+    mix(ring(1100, 0.03), peak * 0.6); mix(ring(2600, 0.015), peak * 0.3);
+    level = 0.85;
+  }
+  return normalize(y, peak * level);
+}

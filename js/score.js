@@ -5,7 +5,8 @@
 // score = {
 //   title, tempo, beatsPerMeasure,
 //   lineup: { tenorHeads, basses, cymbals },
-//   beats: [ { sub: 4, notes: [ { slot, inst, accent, choke } ] } ]
+//   beats: [ { sub: 4, notes: [ { slot, inst, accent, choke, mod?, tech? } ] } ]
+//   mod: 'diddle' | 'buzz'; tech: 'center' | 'mid' | 'top' | 'rim' | 'gock'
 // }
 
 import { DEFAULT_LINEUP } from './instruments.js';
@@ -42,19 +43,42 @@ export function findNote(beat, slot, inst) {
 // Strokes a drum can take. Cymbals only play normal strokes.
 export const canModify = (inst) => inst !== 'cym';
 
+// Where and how a drum is struck. Zones are places on the head; rim and gock are shots.
+// A note with no `tech` is a plain stroke in the center.
+export const TECHS = [
+  { id: 'center', label: 'Center', short: 'C' },
+  { id: 'mid', label: 'Midway', short: 'M' },
+  { id: 'top', label: 'Top', short: 'T' },
+  { id: 'rim', label: 'Rim shot', short: 'R' },
+  { id: 'gock', label: 'Gock', short: 'G' },
+];
+export const ZONES = new Set(['center', 'mid', 'top']);
+export const canTech = (inst) => inst !== 'cym';
+
 // Click on a cell with the chosen stroke (mod: undefined | 'diddle' | 'buzz').
-// An existing note of another stroke type is switched to this one; otherwise the cell
-// cycles: off -> hit -> accent -> (choke, cymbals only) -> off
-export function cycleCell(beat, slot, inst, mod) {
+// tech is set when the click is on a strike sub-row (center, midway, top, rim, gock).
+// An existing note of another stroke or strike is switched to this one; otherwise the
+// cell cycles: off -> hit -> accent -> (choke, cymbals only) -> off
+export function cycleCell(beat, slot, inst, mod, tech) {
   const n = findNote(beat, slot, inst);
   if (!canModify(inst)) mod = undefined;
+  if (!canTech(inst)) tech = undefined;
+  if (n && tech && n.tech !== tech) {
+    n.tech = tech;
+    if (mod) n.mod = mod;
+    else delete n.mod;
+    return;
+  }
   if (n && (n.mod || undefined) !== mod) {
     if (mod) n.mod = mod;
     else delete n.mod;
     return;
   }
   if (!n) {
-    beat.notes.push(mod ? { slot, inst, accent: false, choke: false, mod } : { slot, inst, accent: false, choke: false });
+    const note = { slot, inst, accent: false, choke: false };
+    if (mod) note.mod = mod;
+    if (tech) note.tech = tech;
+    beat.notes.push(note);
   } else if (!n.accent && !n.choke) {
     n.accent = true;
   } else if (n.accent && inst === 'cym') {
