@@ -4,6 +4,7 @@
   "description": "Write marching battery sheet music and transcribe it from drumline recordings",
   "scripts": {
     "start": "node server.mjs",
+    "stamp": "node scripts/stamp.mjs",
     "test": "node test/transcribe.test.mjs"
   },
   "dependencies": {

@@ -12,6 +12,8 @@ npm start
 
 Then open http://localhost:8080 in Chrome, Edge, Firefox or Safari. Microphone recording needs `localhost` or an `https://` address.
 
+After changing any file in `js/`, `css/style.css` or `vendor/`, run `npm run stamp` before committing. It puts a version number on each file's address in `index.html`, so browsers load the new files instead of cached ones. `npm test` fails if you forget. Even so, GitHub Pages can take a minute or two to publish a push, and the page itself may be cached for up to 10 minutes; reload to get the latest.
+
 ## Using it
 
 1. **Your drums.** Choose the line-up (quads or quints, 3–5 basses, cymbals on or off). Then record or upload **one hit of each drum**. The transcriber listens for these exact sounds, and playback uses them too. If a drum has no recording, its built-in synthesized sound is used instead, and identification is less reliable.

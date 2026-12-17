@@ -4,6 +4,8 @@ import { INSTRUMENTS, activeInstruments, DEFAULT_LINEUP } from '../js/instrument
 import { synthesize } from '../js/synth.js';
 import { renderScore, noteEvents } from '../js/render.js';
 import { transcribe } from '../js/analysis.js';
+import { stamped } from '../scripts/stamp.mjs';
+import { readFileSync } from 'node:fs';
 
 const SR = 44100;
 
@@ -129,4 +131,9 @@ const results = [
   run('Diddles and buzzes, 168 BPM, drums 3% off', { detune: 1.03, noise: 0.005, seed: 51, sextuplets: false, rudiments: true, tempo: 168 }),
 ];
 const bad = results.filter((r) => r.recall < 0.8 || r.precision < 0.8);
+// index.html must carry the current version stamps, or browsers may keep old files.
+if (readFileSync(new URL('../index.html', import.meta.url), 'utf8') !== stamped()) {
+  console.log('\nindex.html has old version stamps: run `npm run stamp`.');
+  bad.push('stamp');
+}
 process.exit(bad.length ? 1 : 0);

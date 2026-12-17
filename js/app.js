@@ -426,9 +426,13 @@ $('clear-unc').onclick = () => {
   changed({ structural: true });
 };
 
+// Module addresses as the import map in index.html gives them (with their version stamp).
+const moduleUrl = (p) => (import.meta.resolve ? import.meta.resolve(p) : new URL(p, import.meta.url).href);
+
 function runWorker(msg) {
   return new Promise((resolve, reject) => {
-    const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    const w = new Worker(moduleUrl('./worker.js'), { type: 'module' });
+    msg = { ...msg, analysisUrl: moduleUrl('./analysis.js') };
     w.onmessage = (e) => {
       if (e.data.type === 'progress') setProgress(e.data.stage, e.data.frac);
       else if (e.data.type === 'done') { w.terminate(); resolve(e.data.result); }
