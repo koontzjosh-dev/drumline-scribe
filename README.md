@@ -42,9 +42,9 @@ On iPhone, Web Audio is silent while the ring/silent switch is set to silent. Tu
 
 Diddles and buzzes work on snare and tenors, not on basses or cymbals. Playback and audio export play diddles as two strokes and buzzes as a run of soft bounces.
 
-- **Rim shot:** a notehead with a slash through it.
-- **Gock:** a circled `x` notehead.
-- **Zones:** `C`, `M` or `T` above a note means play center, midway or top (edge) from that note on. A letter appears only where the zone changes. Notes with no zone set are center strokes, so a plain note after a midway passage gets a `C`. Rim shots and gocks don't change the zone.
+- **Rim shot:** an `x` inside the notehead.
+- **Gock:** an `x` inside the notehead with `^` above the note.
+- **Zones:** "To Top" above the first note played at the top (edge) of the head, and "Midway" above the first note played midway. Center has no marking at the start of the piece; "Center" appears above the first center note after playing in another zone. Notes with no zone set are center strokes. Rim shots and gocks don't change the zone.
 
 These markings follow common marching practice, but publishers and arrangers don't all agree; tell your line what they mean the first time. Playback makes each kind of stroke from that drum's sound: midway and top are brighter and thinner, a rim shot adds a crack and a gock is mostly the click of the stick on the rim. They work with recorded drums too.
 

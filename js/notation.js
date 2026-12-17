@@ -1,6 +1,6 @@
 // Sheet music rendering with VexFlow (global `Vex`, loaded from vendor/vexflow.js).
 import { PARTS, INSTRUMENTS, activeInstruments } from './instruments.js';
-import { measureCount, ZONES, TECHS } from './score.js';
+import { measureCount, ZONES } from './score.js';
 
 const VF = () => window.Vex.Flow;
 
@@ -10,7 +10,7 @@ const LABELS = {
   bass: ['Bass', 'B.D.'],
   cymbal: ['Cymbals', 'Cym.'],
 };
-const STAFF_GAP = { 1: 80, 5: 108 }; // vertical space per staff by line count
+const STAFF_GAP = { 1: 92, 5: 112 }; // vertical space per staff by line count
 const UNCERTAIN = '#d9480f';
 
 // Split `len` slots into note values. sizes: { slots: duration } largest first.
@@ -41,7 +41,10 @@ function makeNote(VF, part, keys, duration, opts = {}) {
     if (opts.uncertain) note.setStyle({ fillStyle: UNCERTAIN, strokeStyle: UNCERTAIN });
     if (opts.diddle) note.addModifier(new VF.Tremolo(1), 0); // one slash: two strokes in this note's value
     if (opts.buzz) note.buzz = true; // the "z" is drawn after formatting, see drawBuzzes
-    if (opts.zone) { note.zone = opts.zone; note.hasAccent = !!(opts.accent || opts.choke); } // drawn after beaming, see drawZones
+    // The gock's ^ and the zone text are drawn after beaming (see drawAbove), so they clear the beam.
+    if (opts.gock) note.gock = true;
+    if (opts.zone) note.zone = opts.zone;
+    note.marked = !!(opts.accent || opts.choke);
   }
   return note;
 }
@@ -91,13 +94,13 @@ function beatNotes(VF, part, beat, instIds) {
 }
 
 const INST_KEY = Object.fromEntries(INSTRUMENTS.map((i) => [i.id, i.key + (i.kind === 'cymbal' ? '/x2' : '')]));
-// Rim shot: slashed notehead. Gock shot: circled x.
-const SHOT_HEAD = { rim: '/sf', gock: '/cx' };
+// Rim shot and gock: an x inside the notehead (a gock also gets ^ above the note).
+const SHOT_HEAD = { rim: '/cx', gock: '/cx' };
 function keysFor(ns) {
   return [...new Set(ns.map((n) => INST_KEY[n.inst] + (SHOT_HEAD[n.tech] || '')))];
 }
-const ZONE_LETTER = Object.fromEntries(TECHS.map((t) => [t.id, t.short]));
-// Playing zone (center / midway / top) is written as a letter above the note when it
+const ZONE_TEXT = { center: 'Center', mid: 'Midway', top: 'To Top' };
+// Playing zone (center / midway / top) is written as text above the note where it
 // changes. A note with no zone is a center stroke; rim and gock shots leave it unchanged.
 // part.zone carries the current zone from note to note, so notes must be built in order.
 function zoneMark(ns, part) {
@@ -105,12 +108,13 @@ function zoneMark(ns, part) {
   if (!zones.length) return null;
   if (zones.length === 1 && zones[0] === part.zone) return null;
   part.zone = zones.length === 1 ? zones[0] : null;
-  return zones.map((z) => ZONE_LETTER[z]).join('/');
+  return zones.map((z) => ZONE_TEXT[z]).join(' / ');
 }
 function noteFlags(ns, part) {
   return {
     zone: zoneMark(ns, part),
     accent: ns.some((n) => n.accent), choke: ns.some((n) => n.choke), uncertain: ns.some((n) => n.uncertain),
+    gock: ns.some((n) => n.tech === 'gock'),
     diddle: ns.some((n) => n.mod === 'diddle'), buzz: ns.some((n) => n.mod === 'buzz'),
   };
 }
@@ -158,17 +162,35 @@ function drawBuzzes(ctx, voice) {
   }
 }
 
-// Zone letters (C / M / T) above the stem tip or beam, and above any accent.
-function drawZones(ctx, voice, stave) {
-  for (const n of voice.getTickables()) {
-    if (!n.zone) continue;
-    const top = Math.min(n.getStemExtents().topY, stave.getYForLine(0));
-    const y = top - (n.hasAccent ? 20 : 6);
-    ctx.save();
-    ctx.setFont('Arial', 10, 'bold');
-    ctx.fillText(n.zone, n.getAbsoluteX() + 1, y);
-    ctx.restore();
-  }
+// Gock ^ and zone text ("Center", "Midway", "To Top"), stacked above the stem tip or beam,
+// any accent, and a tuplet number above the notes.
+function drawAbove(ctx, voice, stave) {
+  const V = VF();
+  const notes = voice.getTickables().filter((n) => !n.isRest());
+  // first pass: how high each note's own marks reach
+  const tops = notes.map((n) => {
+    let top = Math.min(n.getStemExtents().topY, stave.getYForLine(0)) - 4;
+    if (n.marked) top -= 14;
+    const tup = n.getTuplet && n.getTuplet();
+    if (tup && tup.location === V.Tuplet.LOCATION_TOP && tup.y_pos) top = Math.min(top, tup.y_pos - 16);
+    if (n.gock) {
+      V.Glyph.renderGlyph(ctx, n.getAbsoluteX() + 1, top - 4, 32, 'articMarcatoAbove');
+      top -= 18;
+    }
+    return top;
+  });
+  // second pass: zone text sits above everything under its width
+  ctx.save();
+  ctx.setFont('Arial', 10, 'bold');
+  notes.forEach((n, k) => {
+    if (!n.zone) return;
+    const x = n.getAbsoluteX();
+    const w = ctx.measureText(n.zone).width;
+    let top = tops[k];
+    notes.forEach((m, q) => { const mx = m.getAbsoluteX(); if (mx > x && mx < x + w + 4) top = Math.min(top, tops[q]); });
+    ctx.fillText(n.zone, x + 1, top - 2);
+  });
+  ctx.restore();
 }
 
 /**
@@ -250,7 +272,7 @@ export function renderScore(el, score, { width: w0, compact = false } = {}) {
       voices.forEach((v, k) => v.draw(ctx, staves[k]));
       voices.forEach((v) => drawBuzzes(ctx, v));
       vs.forEach((v) => { v.beams.forEach((b) => b.setContext(ctx).draw()); v.tuplets.forEach((t) => t.setContext(ctx).draw()); });
-      voices.forEach((v, k) => drawZones(ctx, v, staves[k]));
+      voices.forEach((v, k) => drawAbove(ctx, v, staves[k]));
       layout.push({ measure: m, x, y: top, w, h: y - top - 10 });
       x += w;
     });
