@@ -15,7 +15,7 @@ Then open http://localhost:8080 in Chrome, Edge, Firefox or Safari. Microphone r
 ## Using it
 
 1. **Your drums.** Choose the line-up (quads or quints, 3–5 basses, cymbals on or off). Then record or upload **one hit of each drum**. The transcriber listens for these exact sounds, and playback uses them too. If a drum has no recording, its built-in synthesized sound is used instead, and identification is less reliable.
-2. **Transcribe a recording.** Upload a `.wav` or `.mp3` of the drumline only, without the band. Enter the tempo if you know it. The app finds the beat and writes each hit to the nearest sixteenth or sextuplet.
+2. **Transcribe a recording.** Upload a `.wav`, `.mp3` or `.m4a` of the drumline only, without the band. Enter the tempo if you know it. The app finds the beat and writes each hit to the nearest sixteenth or sextuplet.
    - Notes the transcriber was unsure about are shown in orange. Check them by ear.
    - If every beat is one sixteenth off, use **Beat lands ← / →**. If the first measure starts in the wrong place, use **Measure starts ← / →**.
 3. **Edit** in the grid. Click a cell for a hit, click again for an accent (cymbals: again for a choke), and once more to clear it. Drag to paint several cells. Click a beat number to switch that beat between 16ths and sextuplets/triplets.

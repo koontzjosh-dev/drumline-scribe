@@ -79,13 +79,28 @@ export class Kit {
 
 // Decode any audio file (wav, mp3, m4a, ogg, webm) to mono Float32Array.
 export async function decodeToMono(ctx, arrayBuffer) {
-  const buf = await ctx.decodeAudioData(arrayBuffer);
+  const mp4 = isMp4(arrayBuffer); // check before decoding: decodeAudioData detaches the buffer
+  let buf;
+  try {
+    buf = await ctx.decodeAudioData(arrayBuffer);
+  } catch (err) {
+    throw new Error(mp4
+      ? 'this browser cannot read this M4A. It is probably Apple Lossless (ALAC), which only Safari can decode. Open the app in Safari, or export the recording as AAC, MP3 or WAV.'
+      : 'this browser cannot read this audio format. Try WAV, MP3 or M4A.');
+  }
   const out = new Float32Array(buf.length);
   for (let c = 0; c < buf.numberOfChannels; c++) {
     const ch = buf.getChannelData(c);
     for (let i = 0; i < out.length; i++) out[i] += ch[i] / buf.numberOfChannels;
   }
   return { samples: out, sampleRate: buf.sampleRate, duration: buf.duration };
+}
+
+// M4A/MP4 files carry an 'ftyp' box at byte 4.
+function isMp4(arrayBuffer) {
+  if (arrayBuffer.byteLength < 8) return false;
+  const b = new Uint8Array(arrayBuffer, 4, 4);
+  return String.fromCharCode(...b) === 'ftyp';
 }
 
 // Record from the microphone for `seconds`, return mono samples.
