@@ -120,6 +120,16 @@ label.check { gap: 4px; }
 .cell.accent { background: var(--accented); box-shadow: inset 0 0 0 2px #8fb3e3; }
 .cell.choke { background: var(--choke); }
 .cell.uncertain { box-shadow: 0 0 0 2px var(--unc); }
+.cell { position: relative; }
+.cell.diddle::after, .cell.buzz::after {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: white; font: 700 11px/1 system-ui, sans-serif; pointer-events: none;
+}
+.cell.diddle::after { content: '//'; letter-spacing: -1px; }
+.cell.buzz::after { content: 'z'; font: italic 700 13px/1 Georgia, serif; }
+.strokes { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.strokes button { padding: 3px 9px; font-size: 12.5px; }
+.strokes button[aria-pressed=true] { background: var(--ink); color: white; border-color: var(--ink); }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #d9480f; display: none; pointer-events: none; z-index: 3; }
 
 .toast {

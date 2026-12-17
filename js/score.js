@@ -39,11 +39,22 @@ export function findNote(beat, slot, inst) {
   return beat.notes.find((n) => n.slot === slot && n.inst === inst);
 }
 
-// Cycle a cell: off -> hit -> accent -> (choke, cymbals only) -> off
-export function cycleCell(beat, slot, inst) {
+// Strokes a drum can take. Cymbals only play normal strokes.
+export const canModify = (inst) => inst !== 'cym';
+
+// Click on a cell with the chosen stroke (mod: undefined | 'diddle' | 'buzz').
+// An existing note of another stroke type is switched to this one; otherwise the cell
+// cycles: off -> hit -> accent -> (choke, cymbals only) -> off
+export function cycleCell(beat, slot, inst, mod) {
   const n = findNote(beat, slot, inst);
+  if (!canModify(inst)) mod = undefined;
+  if (n && (n.mod || undefined) !== mod) {
+    if (mod) n.mod = mod;
+    else delete n.mod;
+    return;
+  }
   if (!n) {
-    beat.notes.push({ slot, inst, accent: false, choke: false });
+    beat.notes.push(mod ? { slot, inst, accent: false, choke: false, mod } : { slot, inst, accent: false, choke: false });
   } else if (!n.accent && !n.choke) {
     n.accent = true;
   } else if (n.accent && inst === 'cym') {

@@ -204,6 +204,12 @@ player.onStop = () => {
 };
 $('play').onclick = () => (player.playing ? player.stop() : startPlayback());
 $('loop').onchange = () => (player.loop = $('loop').checked);
+document.querySelectorAll('[data-stroke]').forEach((b) => {
+  b.onclick = () => {
+    editor.stroke = b.dataset.stroke || undefined;
+    document.querySelectorAll('[data-stroke]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  };
+});
 document.querySelectorAll('[data-mute]').forEach((cb) => {
   cb.onchange = () => (cb.checked ? player.muted.add(cb.dataset.mute) : player.muted.delete(cb.dataset.mute));
 });

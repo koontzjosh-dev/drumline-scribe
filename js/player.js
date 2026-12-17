@@ -1,6 +1,6 @@
 // Score playback with the Web Audio API (look-ahead scheduler).
 import { INST_BY_ID } from './instruments.js';
-import { NORMAL_GAIN, ACCENT_GAIN } from './render.js';
+import { NORMAL_GAIN, ACCENT_GAIN, beatStrokes } from './render.js';
 
 export class Player {
   constructor(ctx, kit) {
@@ -52,9 +52,9 @@ export class Player {
       }
       const spb = 60 / this.score.tempo;
       const beat = this.score.beats[this.beat];
-      for (const n of beat.notes) {
-        if (this.muted.has(INST_BY_ID[n.inst].part)) continue;
-        this.hit(n, this.nextBeatTime + (n.slot / beat.sub) * spb);
+      for (const st of beatStrokes(beat, spb)) {
+        if (this.muted.has(INST_BY_ID[st.inst].part)) continue;
+        this.hit(st, this.nextBeatTime + st.offset);
       }
       this.queue.push([this.nextBeatTime, this.beat, spb]);
       this.nextBeatTime += spb;
@@ -68,7 +68,7 @@ export class Player {
     const src = this.ctx.createBufferSource();
     src.buffer = sound.buffer;
     const g = this.ctx.createGain();
-    g.gain.value = note.accent ? ACCENT_GAIN : NORMAL_GAIN;
+    g.gain.value = note.gain ?? (note.accent ? ACCENT_GAIN : NORMAL_GAIN);
     if (note.choke) {
       g.gain.setValueAtTime(g.gain.value, when + 0.1);
       g.gain.linearRampToValueAtTime(0, when + 0.13);

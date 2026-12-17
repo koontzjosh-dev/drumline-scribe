@@ -353,16 +353,23 @@ function tempoCandidates(env, frameRate) {
 function findBeats(ts, ws, env, frameRate, bpm) {
   const cands = bpm ? [60 / bpm] : tempoCandidates(env, frameRate);
   if (!cands.length) cands.push(0.5);
-  const total = ws.reduce((a, b) => a + b, 0) || 1;
   const fits = cands.map((P0) => {
     const f = fitGrid(ts, ws, P0, bpm ? 0.03 : 0.04);
-    let near = 0;
+    // Share of hits on the sixteenth grid. A diddle's second stroke (on the 32nd just after
+    // another hit) counts neither way, so diddles don't make double tempo look better; and
+    // since a finer grid catches stray hits (buzz bounces) by chance, that share is discounted.
+    const g = f.P / 4, tol = 0.015;
+    let near = 0, tot = 0;
     for (let i = 0; i < ts.length; i++) {
-      const r = (ts[i] - f.origin) / (f.P / 4);
-      if (Math.abs(r - Math.round(r)) * (f.P / 4) < 0.015) near += ws[i];
+      const r = (ts[i] - f.origin) / g, e = Math.abs(r - Math.round(r)) * g;
+      if (e < tol) { near += ws[i]; tot += ws[i]; continue; }
+      const r2 = 2 * r, e2 = Math.abs(r2 - Math.round(r2)) * g / 2;
+      if (e2 < tol && i > 0 && ts[i] - ts[i - 1] < g / 2 + tol) continue;
+      tot += ws[i];
     }
+    const chance = Math.min(0.95, (2 * tol) / g);
     const bpmF = 60 / f.P;
-    return { ...f, frac: near / total, prior: Math.exp(-0.5 * Math.pow(Math.log2(bpmF / 120) / 0.6, 2)) };
+    return { ...f, frac: (near / (tot || 1) - chance) / (1 - chance), prior: Math.exp(-0.5 * Math.pow(Math.log2(bpmF / 120) / 0.6, 2)) };
   });
   const maxFrac = Math.max(...fits.map((f) => f.frac));
   const fit = fits.filter((f) => f.frac >= 0.92 * maxFrac).sort((a, b) => b.prior - a.prior)[0];
@@ -500,6 +507,22 @@ export function transcribe(x, sr, kit, opts = {}, progress = () => {}) {
     }
   }
 
+  // ---- sustain (for buzz rolls) ----
+  // A single stroke's high frequencies die away within a few tens of ms; a buzz keeps
+  // re-sounding, so its energy stays up. Measured relative to the level just before the
+  // hit, so a cymbal that is already ringing does not count. Used by quantize().
+  {
+    const fr = (t) => Math.min(hiEnergy.length - 1, Math.max(0, Math.round((t * sr + N / 2 + hop / 2) / hop)));
+    const maxIn = (a, b) => { let m = 0; for (let q = fr(a); q <= fr(b); q++) m = Math.max(m, hiEnergy[q]); return m; };
+    const minIn = (a, b) => { let m = Infinity; for (let q = fr(a); q <= fr(b); q++) m = Math.min(m, hiEnergy[q]); return m; };
+    for (const e of events) {
+      if (!(kit[e.inst].id === 'snare' || /^t\d$/.test(kit[e.inst].id))) continue;
+      const pre = minIn(e.t - 0.02, e.t - 0.004);
+      const peak = maxIn(e.t, e.t + 0.02);
+      e.sustain = peak > pre * 1.5 ? (minIn(e.t + 0.025, e.t + 0.11) - pre) / (peak - pre) : 0;
+    }
+  }
+
   // ---- beats ----
   progress('Finding the beat', 0.85);
   const ts = [], ws = [];
@@ -507,11 +530,19 @@ export function transcribe(x, sr, kit, opts = {}, progress = () => {}) {
     const sum = hit.h.reduce((a, b) => a + b, 0);
     if (Math.max(...hit.h) > absThr) { ts.push(hit.t); ws.push(Math.sqrt(sum)); }
   }
+  // Buzz bounces and grace notes land between grid positions; leave the weaker of two
+  // hits under 45 ms apart out of the tempo search.
+  for (let i = ts.length - 1; i > 0; i--) {
+    if (ts[i] - ts[i - 1] < 0.045) {
+      const k = ws[i] < ws[i - 1] ? i : i - 1;
+      ts.splice(k, 1); ws.splice(k, 1);
+    }
+  }
   const beats = ts.length ? findBeats(ts, ws, env, frameRate, opts.bpm) : [0, 0.5];
 
   progress('Done', 1);
   const analysis = {
-    events: events.map((e) => ({ t: e.t, inst: kit[e.inst].id, accent: !!e.accent, choke: !!e.choke, uncertain: !!e.uncertain, level: e.level / absThr })),
+    events: events.map((e) => ({ t: e.t, inst: kit[e.inst].id, accent: !!e.accent, choke: !!e.choke, uncertain: !!e.uncertain, level: e.level / absThr, sustain: e.sustain || 0 })),
     beatTimes: beats,
     stats: { onsets: times.length, notes: events.length, uncertain: events.filter((e) => e.uncertain).length },
   };
@@ -540,8 +571,78 @@ export function quantize(analysis, opts = {}) {
       while (beats[beats.length - 1] < ev[ev.length - 1].t + PN) beats.push(beats[beats.length - 1] + PN);
     }
   }
+  // Where an event sits relative to the beat: { I: beat length, ph: 0..1 through the beat }.
+  const where = (t) => {
+    let i = 0;
+    while (i + 2 < beats.length && beats[i + 1] <= t) i++;
+    const I = beats[i + 1] - beats[i];
+    return { I, ph: (t - beats[i]) / I };
+  };
+  const onGrid = (ph, sub, tol = 0.22) => Math.abs(ph * sub - Math.round(ph * sub)) < tol;
+  const evs = analysis.events.map((e) => ({ ...e }));
+  const byInst = new Map();
+  for (const e of evs) { if (!byInst.has(e.inst)) byInst.set(e.inst, []); byInst.get(e.inst).push(e); }
+  const drop = new Set();
+  const cymTimes = evs.filter((e) => e.inst === 'cym').map((e) => e.t);
+  for (const [inst, list] of byInst) {
+    if (inst === 'cym') continue;
+    list.sort((a, b) => a.t - b.t);
+    // Buzz rolls: a stroke whose sound does not die away, followed by soft bounces (or by
+    // nothing). Bounces are dropped; a full stroke that is itself followed by bounces
+    // (e.g. a buzz re-struck on the next beat) continues the roll as another buzz note.
+    const lv = list.map((e) => e.level).sort((a, b) => a - b);
+    // compare with a full stroke's level (bounces and ghost notes pull a median down)
+    const full = lv[Math.floor(lv.length * 0.75)] || 1;
+    const soft = (x) => x.level < 0.8 * full;
+    const isDiddle = (a, b) => {
+      const { I, ph } = where(a.t);
+      const gap = (b.t - a.t) / I;
+      // (on sixteenths, tighter: a sextuplet run is 2/3 of a sixteenth apart)
+      return [4, 6].some((sub) => onGrid(ph, sub) && Math.abs(gap * sub - 0.5) < (sub === 4 ? 0.15 : 0.2));
+    };
+    for (let k = 0; k < list.length; k++) {
+      const e = list[k];
+      if (!(e.sustain >= 0.2)) continue;
+      if (cymTimes.some((t) => t > e.t - 0.015 && t < e.t + 0.11)) continue; // a crash's ring is not a buzz
+      const W = Math.max(0.3 * where(e.t).I, 0.16); // bounces are detected sparsely at fast tempos
+      const next = list[k + 1];
+      if (next && next.t - e.t < W && !soft(next)) continue;
+      // A single, fairly strong follower halfway to the next position is a diddle.
+      if (next && next.t - e.t < W && isDiddle(e, next) && next.level >= 0.55 * e.level &&
+          !(list[k + 2] && list[k + 2].t - next.t < W && soft(list[k + 2]))) continue;
+      const roll = [e], heads = [e];
+      let j = k + 1, last = e.t;
+      while (j < list.length && list[j].t - last < W) {
+        const x = list[j], nx = list[j + 1];
+        if (soft(x)) roll.push(x);
+        else if (nx && nx.t - x.t < W && soft(nx)) { roll.push(x); heads.push(x); }
+        else break;
+        last = x.t;
+        j++;
+      }
+      // Evenly spaced on a 32nd (or sextuplet 32nd) grid: that is diddles, not a buzz.
+      if (roll.length >= 3 && [8, 12].some((g) => roll.every((x) => onGrid(where(x.t).ph, g, 0.15)))) continue;
+      for (const x of roll) {
+        if (heads.includes(x)) x.mod = 'buzz';
+        else drop.add(x);
+      }
+      k = j - 1;
+    }
+    // Diddles: a stroke on a grid position followed by another on the same drum halfway to
+    // the next position. A soft stroke just before a louder one is a flam's grace note.
+    const rest = list.filter((e) => !drop.has(e) && !e.mod);
+    for (let k = 0; k + 1 < rest.length; k++) {
+      const a = rest[k], b = rest[k + 1];
+      // b must be a real stroke: not much softer than a; a doubtful detection only if strong
+      if (isDiddle(a, b) && a.level >= 0.5 * b.level && b.level >= (b.uncertain ? 0.65 : 0.5) * a.level) {
+        a.mod = 'diddle';
+        drop.add(b);
+        k++;
+      }
+    }
+  }
   const perBeat = beats.map(() => []);
-  for (const e of analysis.events) {
+  for (const e of evs.filter((x) => !drop.has(x))) {
     let i = 0;
     while (i + 1 < beats.length && beats[i + 1] <= e.t) i++;
     const I = beats[i + 1] - beats[i];
@@ -563,8 +664,9 @@ export function quantize(analysis, opts = {}) {
       const slot = Math.round(e.p * sub);
       if (slot >= sub) { if (i + 1 < outBeats.length) carry.push({ ...e, p: 0 }); continue; }
       const existing = outBeats[i].notes.find((n) => n.slot === slot && n.inst === e.inst);
-      if (existing) { existing.accent = existing.accent || e.accent; continue; }
+      if (existing) { existing.accent = existing.accent || e.accent; if (e.mod && !existing.mod) existing.mod = e.mod; continue; }
       const note = { slot, inst: e.inst, accent: e.accent, choke: e.choke };
+      if (e.mod) note.mod = e.mod;
       if (e.uncertain) note.uncertain = true;
       outBeats[i].notes.push(note);
     }

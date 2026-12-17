@@ -12,7 +12,7 @@ function rng(seed) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
-function makeScore(seed, { sextuplets = true, tempo = 132 } = {}) {
+function makeScore(seed, { sextuplets = true, tempo = 132, rudiments = false } = {}) {
   const r = rng(seed);
   const beats = [];
   for (let b = 0; b < 32; b++) {
@@ -33,6 +33,15 @@ function makeScore(seed, { sextuplets = true, tempo = 132 } = {}) {
       }
     }
     if (b % 8 === 0) add(0, 'cym', true, b % 16 === 8);
+    if (rudiments && b % 8 !== 0) {
+      if (r() < 0.12) {
+        // a buzz on the beat: the snare plays only that in this beat
+        for (let k = notes.length - 1; k >= 0; k--) if (notes[k].inst === 'snare') notes.splice(k, 1);
+        notes.push({ slot: 0, inst: 'snare', accent: false, choke: false, mod: 'buzz' });
+      } else {
+        for (const n of notes) if ((n.inst === 'snare' || n.inst[0] === 't') && r() < 0.25) n.mod = 'diddle';
+      }
+    }
     beats.push({ sub, notes });
   }
   return { title: 't', tempo, beatsPerMeasure: 4, lineup: DEFAULT_LINEUP, beats };
@@ -51,18 +60,27 @@ function compare(truth, got) {
     else stats[n.inst].fn++;
   }
   for (const [k, n] of G) if (!T.has(k)) stats[n.inst].fp++;
+  // diddles and buzzes, among notes found at the right place
+  const mods = { tp: 0, fp: 0, fn: 0 };
+  for (const [k, n] of T) {
+    const g = G.get(k);
+    if (!g) continue;
+    if (n.mod && g.mod === n.mod) mods.tp++;
+    else if (n.mod) mods.fn++;
+    else if (g.mod) mods.fp++;
+  }
   let subOK = 0;
   truth.beats.forEach((b, i) => { if (got.beats[i] && got.beats[i].sub === b.sub) subOK++; });
   const fp = [...G.keys()].filter((k) => !T.has(k)).length;
-  return { precision: tp / (tp + fp), recall: tp / T.size, accent: accOK / accTot, sub: subOK / truth.beats.length, stats };
+  return { precision: tp / (tp + fp), recall: tp / T.size, accent: accOK / accTot, sub: subOK / truth.beats.length, stats, mods };
 }
 
-function run(name, { detune, noise, seed, sextuplets }) {
+function run(name, { detune, noise, seed, sextuplets, rudiments = false, tempo = 132 }) {
   const insts = activeInstruments(DEFAULT_LINEUP);
   const kitSamples = Object.fromEntries(insts.map((i) => [i.id, synthesize(i, SR)]));
   // the "real" drums: slightly different tuning and a different random seed from the kit
   const realSamples = Object.fromEntries(insts.map((i) => [i.id, synthesize(i, SR, { detune, seed: 999 + i.id.charCodeAt(1 % i.id.length) })]));
-  const truth = makeScore(seed, { sextuplets });
+  const truth = makeScore(seed, { sextuplets, rudiments, tempo });
   const r = rng(seed + 1);
   const audio = renderScore(truth, SR, realSamples, { gainJitter: 0.15, timeJitter: 0.008, rand: () => r() * 2 - 1 });
   for (let i = 0; i < audio.length; i++) audio[i] += noise * (r() * 2 - 1);
@@ -97,6 +115,7 @@ function run(name, { detune, noise, seed, sextuplets }) {
   console.log('beat times', got.usedBeatTimes.slice(0,12).map(t=>t.toFixed(3)).join(' '));
   console.log(`\n== ${name}  (${(audio.length / SR).toFixed(1)}s audio, ${ms} ms)  tempo truth ${truth.tempo} got ${got.tempo}`);
   console.log(`precision ${(c.precision * 100).toFixed(1)}%  recall ${(c.recall * 100).toFixed(1)}%  accents ${(c.accent * 100).toFixed(1)}%  beat grid ${(c.sub * 100).toFixed(1)}%  uncertain ${got.stats.uncertain}`);
+  if (rudiments) console.log(`diddles/buzzes: ${c.mods.tp} right, ${c.mods.fn} missed or wrong type, ${c.mods.fp} added where there were none`);
   console.log(Object.entries(c.stats).map(([k, s]) => `${k}: ${s.tp}/${s.tp + s.fn} fp${s.fp}`).join('  '));
   return c;
 }
@@ -105,6 +124,9 @@ const results = [
   run('Calibrated kit, 16ths only', { detune: 1.0, noise: 0.002, seed: 7, sextuplets: false }),
   run('Calibrated kit, with sextuplets', { detune: 1.0, noise: 0.002, seed: 11, sextuplets: true }),
   run('Drums 3% off from kit', { detune: 1.03, noise: 0.005, seed: 21, sextuplets: true }),
+  run('Diddles and buzzes, 112 BPM', { detune: 1.0, noise: 0.002, seed: 31, sextuplets: false, rudiments: true, tempo: 112 }),
+  run('Diddles and buzzes, 144 BPM', { detune: 1.0, noise: 0.002, seed: 41, sextuplets: true, rudiments: true, tempo: 144 }),
+  run('Diddles and buzzes, 168 BPM, drums 3% off', { detune: 1.03, noise: 0.005, seed: 51, sextuplets: false, rudiments: true, tempo: 168 }),
 ];
 const bad = results.filter((r) => r.recall < 0.8 || r.precision < 0.8);
 process.exit(bad.length ? 1 : 0);

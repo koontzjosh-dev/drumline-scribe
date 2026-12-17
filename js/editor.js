@@ -1,7 +1,7 @@
 // Step-grid editor. Rows = drums, columns = slots. One beat is always the same width,
 // whether it is split into 4 (sixteenths) or 6 (sextuplets / triplets).
 import { activeInstruments } from './instruments.js';
-import { findNote, cycleCell, setSubdivision } from './score.js';
+import { findNote, cycleCell, setSubdivision, canModify } from './score.js';
 
 const phone = () => window.matchMedia('screen and (max-width: 760px)').matches;
 const beatWidth = () => (phone() ? 104 : 84);
@@ -12,12 +12,17 @@ function stateOf(n) {
   if (!n) return 'off';
   return n.choke ? 'choke' : n.accent ? 'accent' : 'hit';
 }
-function applyState(beat, slot, inst, state) {
+function cellClass(n, slot) {
+  return 'cell ' + stateOf(n) + (n && n.mod ? ' ' + n.mod : '') + (n && n.uncertain ? ' uncertain' : '') + (slot === 0 ? ' on-beat' : '');
+}
+function applyState(beat, slot, inst, state, mod) {
   const n = findNote(beat, slot, inst);
   if (state === 'off') { if (n) beat.notes.splice(beat.notes.indexOf(n), 1); return; }
   const target = n || (beat.notes.push({ slot, inst, accent: false, choke: false }), findNote(beat, slot, inst));
   target.accent = state === 'accent';
   target.choke = state === 'choke';
+  if (mod && canModify(inst)) target.mod = mod;
+  else delete target.mod;
   delete target.uncertain;
 }
 
@@ -28,6 +33,7 @@ export class GridEditor {
     this.onPreview = onPreview;
     this.onSeek = onSeek;
     this.paint = null;
+    this.stroke = undefined; // undefined | 'diddle' | 'buzz'
     window.addEventListener('pointerup', () => (this.paint = null));
   }
 
@@ -85,7 +91,7 @@ export class GridEditor {
         for (let slot = 0; slot < b.sub; slot++) {
           const c = document.createElement('div');
           const n = findNote(b, slot, inst.id);
-          c.className = 'cell ' + stateOf(n) + (n && n.uncertain ? ' uncertain' : '') + (slot === 0 ? ' on-beat' : '');
+          c.className = cellClass(n, slot);
           c.dataset.beat = bi;
           c.dataset.slot = slot;
           c.dataset.inst = inst.id;
@@ -103,7 +109,7 @@ export class GridEditor {
     // Mouse/pen: press toggles, drag paints. Touch: a drag scrolls, a clean tap toggles.
     const toggle = (c) => {
       const beat = s.beats[+c.dataset.beat];
-      cycleCell(beat, +c.dataset.slot, c.dataset.inst);
+      cycleCell(beat, +c.dataset.slot, c.dataset.inst, this.stroke);
       const n = findNote(beat, +c.dataset.slot, c.dataset.inst);
       if (n) delete n.uncertain;
       this.updateCell(c);
@@ -135,8 +141,9 @@ export class GridEditor {
       if (!c) return;
       const beat = s.beats[+c.dataset.beat];
       const state = this.paint === 'choke' && c.dataset.inst !== 'cym' ? 'accent' : this.paint;
-      if (stateOf(findNote(beat, +c.dataset.slot, c.dataset.inst)) === state) return;
-      applyState(beat, +c.dataset.slot, c.dataset.inst, state);
+      const cur = findNote(beat, +c.dataset.slot, c.dataset.inst);
+      if (stateOf(cur) === state && (state === 'off' || (cur.mod || undefined) === (canModify(c.dataset.inst) ? this.stroke : undefined))) return;
+      applyState(beat, +c.dataset.slot, c.dataset.inst, state, this.stroke);
       this.updateCell(c);
       this.onChange();
     });
@@ -150,7 +157,7 @@ export class GridEditor {
 
   updateCell(c) {
     const n = findNote(this.score.beats[+c.dataset.beat], +c.dataset.slot, c.dataset.inst);
-    c.className = 'cell ' + stateOf(n) + (n && n.uncertain ? ' uncertain' : '') + (+c.dataset.slot === 0 ? ' on-beat' : '');
+    c.className = cellClass(n, +c.dataset.slot);
   }
 
   // beat index (float) -> playhead position

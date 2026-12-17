@@ -39,6 +39,8 @@ function makeNote(VF, part, keys, duration, opts = {}) {
     if (opts.accent) note.addModifier(new VF.Articulation('a>').setPosition(VF.Modifier.Position.ABOVE), 0);
     if (opts.choke) note.addModifier(new VF.Articulation('a.').setPosition(VF.Modifier.Position.ABOVE), 0);
     if (opts.uncertain) note.setStyle({ fillStyle: UNCERTAIN, strokeStyle: UNCERTAIN });
+    if (opts.diddle) note.addModifier(new VF.Tremolo(1), 0); // one slash: two strokes in this note's value
+    if (opts.buzz) note.buzz = true; // the "z" is drawn after formatting, see drawBuzzes
   }
   return note;
 }
@@ -56,7 +58,7 @@ function beatNotes(VF, part, beat, instIds) {
   let slots = [...bySlot.keys()].sort((a, b) => a - b);
   let size = beat.sub, sizes, tuplet = null;
   if (beat.sub === 4) sizes = { 4: 'q', 3: '8d', 2: '8', 1: '16' };
-  else if (slots.every((s) => s % 2 === 0)) {
+  else if (slots.every((s) => s % 2 === 0) && !beat.notes.some((n) => instIds.has(n.inst) && n.mod === 'diddle')) {
     // only triplet positions: write as eighth-note triplets
     size = 3;
     sizes = { 2: 'q', 1: '8' };
@@ -70,15 +72,16 @@ function beatNotes(VF, part, beat, instIds) {
   if (tuplet && pos.length === 1 && pos[0] === 0) tuplet = null; // a lone downbeat is just a quarter
 
   const notes = [];
-  if (!tuplet && pos.length === 1 && pos[0] === 0) {
+  if (!tuplet && pos.length === 1 && pos[0] === 0 && !bySlot.get(slots[0]).some((n) => n.mod === 'diddle')) {
     const ns = bySlot.get(slots[0]);
     return { notes: [makeNote(VF, part, keysFor(ns), 'q', flags(ns))], tuplet: null };
   }
   if (pos[0] > 0) for (const d of pieces(pos[0], sizes)) notes.push(makeNote(VF, part, null, d + 'r'));
   pos.forEach((p, i) => {
     const end = i + 1 < pos.length ? pos[i + 1] : size;
-    const ds = pieces(end - p, sizes);
     const ns = bySlot.get(slots[i]);
+    // a diddle is written as one slot with a slash (e.g. a 16th = two 32nds), then rests
+    const ds = ns.some((n) => n.mod === 'diddle') ? [sizes[1], ...(end - p > 1 ? pieces(end - p - 1, sizes) : [])] : pieces(end - p, sizes);
     notes.push(makeNote(VF, part, keysFor(ns), ds[0], flags(ns)));
     for (const d of ds.slice(1)) notes.push(makeNote(VF, part, null, d + 'r'));
   });
@@ -90,7 +93,10 @@ function keysFor(ns) {
   return [...new Set(ns.map((n) => INST_KEY[n.inst]))];
 }
 function flags(ns) {
-  return { accent: ns.some((n) => n.accent), choke: ns.some((n) => n.choke), uncertain: ns.some((n) => n.uncertain) };
+  return {
+    accent: ns.some((n) => n.accent), choke: ns.some((n) => n.choke), uncertain: ns.some((n) => n.uncertain),
+    diddle: ns.some((n) => n.mod === 'diddle'), buzz: ns.some((n) => n.mod === 'buzz'),
+  };
 }
 
 // Build everything VexFlow needs for one measure of one part (before formatting).
@@ -120,6 +126,20 @@ function measureVoice(VF, score, part, m, instIds) {
   }
   voice.addTickables(all);
   return { voice, beams, tuplets, count: all.length };
+}
+
+// Buzz rolls: a "z" across the stem, halfway between notehead and stem end.
+function drawBuzzes(ctx, voice) {
+  for (const n of voice.getTickables()) {
+    if (!n.buzz) continue;
+    const { topY, baseY } = n.getStemExtents();
+    const x = n.getStemX();
+    const y = baseY + (topY - baseY) * 0.55;
+    ctx.save();
+    ctx.setFont('Times New Roman', 17, 'bold', 'italic');
+    ctx.fillText('z', x - 4.5, y + 4);
+    ctx.restore();
+  }
 }
 
 /**
@@ -198,6 +218,7 @@ export function renderScore(el, score, { width: w0, compact = false } = {}) {
       voices.forEach((v) => fmt.joinVoices([v]));
       fmt.format(voices, fmtW);
       voices.forEach((v, k) => v.draw(ctx, staves[k]));
+      voices.forEach((v) => drawBuzzes(ctx, v));
       vs.forEach((v) => { v.beams.forEach((b) => b.setContext(ctx).draw()); v.tuplets.forEach((t) => t.setContext(ctx).draw()); });
       layout.push({ measure: m, x, y: top, w, h: y - top - 10 });
       x += w;

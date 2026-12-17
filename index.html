@@ -87,8 +87,8 @@
 
       <section class="panel legend" data-view="drums">
         <h2>Notation key</h2>
-        <p class="hint">Tenors, top to bottom: spock (above the staff), drums 1–4 in the spaces (drum 1 is the highest-pitched). Basses: bass 1 (top space, highest) to bass 5 (below the staff, lowest). Cymbals: <b>x</b>; <b>x</b> with a dot = choke. <b>&gt;</b> = accent.</p>
-        <p class="hint">Grid: click a cell for a hit, again for an accent (cymbals: again for a choke), again to clear. Drag to paint. Click a beat number to switch it between 16ths and sextuplets. Alt-click a beat number to play from there.</p>
+        <p class="hint">Tenors, top to bottom: spock (above the staff), drums 1–4 in the spaces (drum 1 is the highest-pitched). Basses: bass 1 (top space, highest) to bass 5 (below the staff, lowest). Cymbals: <b>x</b>; <b>x</b> with a dot = choke. <b>&gt;</b> = accent. A slash through the stem = diddle; <b><i>z</i></b> on the stem = buzz.</p>
+        <p class="hint">Grid: click a cell for a hit, again for an accent (cymbals: again for a choke), again to clear. Pick <b>Diddle</b> or <b>Buzz</b> above the grid first to enter those; clicking an existing note with a different stroke switches it. Drag to paint. Click a beat number to switch it between 16ths and sextuplets. Alt-click a beat number to play from there.</p>
       </section>
     </aside>
 
@@ -101,6 +101,11 @@
       <div class="editor-wrap no-print">
         <div class="editor-bar">
           <b>Grid editor</b>
+          <span class="strokes" role="group" aria-label="Stroke for new notes">Stroke:
+            <button data-stroke="" aria-pressed="true">Normal</button>
+            <button data-stroke="diddle" aria-pressed="false" title="Two strokes in the note's space (a 16th becomes two 32nds)">Diddle</button>
+            <button data-stroke="buzz" aria-pressed="false" title="Buzz (press) roll until the next note">Buzz</button>
+          </span>
           <span class="mutes">Mute:
             <label class="check"><input type="checkbox" data-mute="snare"> Snare</label>
             <label class="check"><input type="checkbox" data-mute="tenors"> Tenors</label>

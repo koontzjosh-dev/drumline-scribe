@@ -1,17 +1,57 @@
 // Offline rendering of a score to audio (used for WAV export and for tests).
+import { INST_BY_ID } from './instruments.js';
+
+export const NORMAL_GAIN = 0.55;
+export const ACCENT_GAIN = 1.0;
+
+// Slots from `note` to the next note of the same part in this beat (or the beat's end).
+export function noteSpan(beat, note) {
+  const part = INST_BY_ID[note.inst].part;
+  let next = beat.sub;
+  for (const n of beat.notes) if (n.slot > note.slot && n.slot < next && INST_BY_ID[n.inst].part === part) next = n.slot;
+  return next - note.slot;
+}
+
+// Small deterministic jitter so buzzes sound like bounces, not a machine gun.
+function jitter(i, seed) {
+  const x = Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453;
+  return x - Math.floor(x) - 0.5;
+}
+
+/**
+ * The strokes actually played for one beat: [{ offset (s from beat start), inst, gain, choke }].
+ * diddle = two even strokes inside the note's slot; buzz = a press roll lasting until the
+ * next note of the same part.
+ */
+export function beatStrokes(beat, spb) {
+  const slot = spb / beat.sub;
+  const out = [];
+  for (const n of beat.notes) {
+    const t = n.slot * slot;
+    const g = n.accent ? ACCENT_GAIN : NORMAL_GAIN;
+    out.push({ offset: t, inst: n.inst, gain: g, choke: n.choke });
+    if (n.mod === 'diddle') {
+      out.push({ offset: t + slot / 2, inst: n.inst, gain: g * 0.85, choke: n.choke });
+    } else if (n.mod === 'buzz') {
+      const end = t + noteSpan(beat, n) * slot - 0.012;
+      let k = 0;
+      for (let u = t + 0.026; u < end; u += 0.024 + 0.006 * jitter(k, n.slot)) {
+        out.push({ offset: u, inst: n.inst, gain: g * (0.42 + 0.08 * jitter(k + 50, n.slot)), choke: false });
+        k++;
+      }
+    }
+  }
+  return out;
+}
+
 export function noteEvents(score) {
   const spb = 60 / score.tempo;
   const events = [];
   score.beats.forEach((beat, bi) => {
-    for (const n of beat.notes) {
-      events.push({ time: (bi + n.slot / beat.sub) * spb, inst: n.inst, accent: n.accent, choke: n.choke, beat: bi });
-    }
+    for (const s of beatStrokes(beat, spb)) events.push({ time: bi * spb + s.offset, inst: s.inst, gain: s.gain, choke: s.choke, beat: bi });
   });
   return events.sort((a, b) => a.time - b.time);
 }
-
-export const NORMAL_GAIN = 0.55;
-export const ACCENT_GAIN = 1.0;
 
 // samples: { instId: Float32Array }, all at `sr`
 export function renderScore(score, sr, samples, { gainJitter = 0, timeJitter = 0, rand = Math.random } = {}) {
@@ -21,7 +61,7 @@ export function renderScore(score, sr, samples, { gainJitter = 0, timeJitter = 0
   for (const e of events) {
     const s = samples[e.inst];
     if (!s) continue;
-    const g = (e.accent ? ACCENT_GAIN : NORMAL_GAIN) * (1 + gainJitter * rand());
+    const g = e.gain * (1 + gainJitter * rand());
     const start = Math.max(0, Math.round((e.time + timeJitter * rand()) * sr));
     const len = e.choke ? Math.min(s.length, Math.round(0.12 * sr)) : s.length;
     for (let i = 0; i < len && start + i < out.length; i++) {
